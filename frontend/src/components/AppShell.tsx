@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { mutate } from "swr";
 import { apiFetch } from "@/lib/api";
@@ -25,8 +26,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-full flex-1 flex-col">
       <header className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3">
-        <span className="font-semibold text-zinc-900">동아리 투표</span>
+        <Link href="/" className="font-semibold text-zinc-900">
+          동아리 투표
+        </Link>
         <div className="flex items-center gap-3 text-sm text-zinc-600">
+          {user?.role === "ADMIN" && (
+            <Link href="/admin" className="rounded-md border border-indigo-200 px-3 py-1 text-xs text-indigo-700 hover:bg-indigo-50">
+              관리자
+            </Link>
+          )}
           {user && <span>{user.name}</span>}
           <button
             type="button"
