@@ -80,6 +80,7 @@ POST   /admin/polls                             # 투표 생성(항목, 익명/�
 PATCH  /admin/polls/{id}                        # 제목/시각/상태(취소) 수정
 POST   /admin/polls/{pollId}/items/{itemId}/votes  # 수동 추가 (관리자가 타인 대신 추가 — memberId 명시)
 DELETE /admin/votes/{id}                        # 수동 취소
+GET    /admin/audit-logs                        # 감사로그 최근 200건(최신순, actorName은 시스템 액션이면 null)
 GET    /healthz
 ```
 
@@ -111,7 +112,7 @@ GET    /healthz
 - [x] **1단계** 프로젝트 구조, DB 스키마(Flyway), 투표/취소 API(`PollService`/`VoteService`), **동시 투표 동시성 테스트** — 완료. `GET /polls`, `POST|DELETE /polls/{pollId}/items/{itemId}/vote`, `/admin/polls`, `/admin/votes/{id}` 구현 및 테스트 통과. 정원 모드는 선착순+복수선택 투표에는 불필요하다고 판단해 제거(`V2__remove_capacity_mode.sql`) — 모든 투표는 즉시 확정, 취소는 해당 항목 행만 삭제하고 재투표 가능.
 - [x] **2단계** 로그인(이름+학번+4자리 PIN), 쿠키 기반 세션 발급·유지(90일, 24시간 스로틀 슬라이딩), PIN 시도 제한(5회/10분 잠금), **학기 기반 로그인 제한**(매 요청 재확인), 관리자 API(회원 목록/활성화/잠금 해제/PIN 재설정/역할·학기 배정, 학기 생성) — 완료. 관리자 페이지 "화면"(프론트)은 3~4단계.
 - [x] **3단계** 프론트(Next.js 16, App Router, TypeScript, Tailwind) — 로그인/가입 한 화면(`(auth)/login`), 투표 목록/투표/취소(3초 폴링, `(protected)/`), PWA(매니페스트+아이콘+설치용 no-op 서비스워커) — 완료. 관리자 화면은 4단계.
-- [ ] **4단계** 운영진 기능 확장(투표 생성 UI, 수동 투표/취소 UI, 감사로그 조회)
+- [x] **4단계** 운영진 화면(`(admin)/admin/`) — 투표 생성/전체 목록/투표 전체 취소, 항목별 수동 투표 추가·개별 취소, 회원 관리(활성화/학기 재배정/역할/잠금해제/PIN재설정/CSV 일괄등록/학기 생성), 감사로그 조회(최근 200건) — 완료. 백엔드에 `voteId` 노출(관리자 전용)과 `GET /admin/audit-logs`를 이번에 추가.
 - [ ] **5단계** 배포: 프론트 Vercel, 백엔드+DB Railway, GitHub Actions(테스트 게이트), 백업(Railway MySQL 스냅샷 + 별도 `mysqldump` 보관)
 
 ## 디렉터리 구조
@@ -140,7 +141,9 @@ GET    /healthz
 │   │       ├── vote/                # 투표/취소/재투표/항목 간 독립성 테스트
 │   │       ├── concurrency/         # 동시 투표 테스트 (중복 방지 — 핵심)
 │   │       ├── member/              # 회원 일괄 등록 테스트
-│   │       └── auth/                # 로그인/세션/PIN 잠금/인터셉터 테스트
+│   │       ├── auth/                # 로그인/세션/PIN 잠금/인터셉터 테스트
+│   │       ├── poll/                # 투표 조회/익명 마스킹/voteId 노출 테스트
+│   │       └── audit/               # 감사로그 조회 테스트
 │   └── scripts/init-db.sql  # 로컬 MySQL 스키마/계정 생성 1회용 스크립트
 ├── frontend/                 # Vercel이 이 디렉토리를 보고 빌드
 │   ├── src/
@@ -149,8 +152,10 @@ GET    /healthz
 │   │   │   ├── manifest.ts          # PWA 매니페스트(Next 메타데이터 컨벤션)
 │   │   │   ├── icon.tsx / apple-icon.tsx / icon-192, icon-512  # 전부 코드로 생성(next/og), 실제 로고 생기면 교체
 │   │   │   ├── (auth)/login/        # 로그인/가입 토글 화면
-│   │   │   └── (protected)/         # useAuth() 게이트 + 투표 목록("/")
+│   │   │   ├── (protected)/         # useAuth() 게이트 + 투표 목록("/")
+│   │   │   └── (admin)/admin/       # role===ADMIN 게이트 + 투표 관리/회원 관리/감사로그
 │   │   ├── components/              # AppShell, AuthForm, PollCard, PollItemRow, VoterList, SWRProvider
+│   │   ├── components/admin/        # CreatePollForm, AdminPollCard, AdminPollItemRow, MemberTable, BulkImportForm, CreateTermForm
 │   │   ├── lib/                     # api.ts(fetch 래퍼), types.ts(백엔드 record와 1:1)
 │   │   └── hooks/useAuth.ts
 │   └── public/sw.js                 # 캐싱 없는 no-op 서비스워커(설치 가능성만 충족)
@@ -169,6 +174,11 @@ GET    /healthz
   아무 데서나 불러도 같은 캐시를 본다.
 - 로컬 개발 시 `.env.local`에 `NEXT_PUBLIC_API_BASE_URL`(기본 `http://localhost:8080`) 필요 —
   `.env.local.example` 참고.
+- **관리자 화면(`(admin)/admin/`)**: `(admin)/layout.tsx`에서 `useAuth().user.role === 'ADMIN'`을
+  확인하고 아니면 `/`로 리다이렉트. 투표 참여자 목록의 `VoterSummary.voteId`는 관리자 조회일 때만
+  채워지므로(회원용 공개 조회는 항상 `null`), 수동 투표 취소 버튼은 관리자 화면에서만 뜬다. 관리자
+  화면은 3초 폴링을 쓰지 않는다(실시간성보다 조작 후 즉시 반영이 중요해서 액션 성공 시 `mutate()`로만
+  갱신).
 
 ## 로컬 실행
 
@@ -207,6 +217,9 @@ npm run dev   # http://localhost:3000
 - [x] 일괄 등록 시 학번 뒷 4자리로 PIN 생성, 중복 학번은 해당 줄만 건너뛰고 나머지는 계속 등록(`MemberServiceTest`)
 - [x] 익명 투표에서 본인 항목만 memberId 노출(표시 이름은 마스킹 유지), 타인에게는 완전 마스킹, 비익명/관리자 조회는 그대로 노출(`PollServiceTest`)
 - [x] 프론트 수동 검증(Playwright로 실제 브라우저 구동, 자동화 테스트는 아직 없음): 로그인→투표 목록, 비익명 투표 투표/취소, **익명 투표에서 2명 계정으로 교차 확인**(본인 항목만 취소 버튼+"(나)" 표시, 상대 계정에서는 "익명N"만 보이고 취소 버튼 없음), 로그아웃→`/login` 리다이렉트, 로그아웃 상태로 `/` 접근 시 리다이렉트, `/manifest.webmanifest` 응답 확인
+- [x] 관리자 조회에서만 `voteId` 노출, 회원용 공개 조회에서는 `null`(`PollServiceTest`)
+- [x] 감사로그 조회가 행위자 이름(actor가 없는 시스템 액션은 null)과 최신순 정렬을 정확히 반환(`AuditLogServiceTest`)
+- [x] 관리자 화면 수동 검증(Playwright): 투표 생성→회원 투표→관리자 화면에서 해당 투표만 개별 취소(전체 취소 버튼과 구분됨)→다른 회원 수동 추가→회원 비활성화 시 그 회원 로그인이 즉시 차단(403)→감사로그에 VOTE/VOTE_CANCELLED/MEMBER_UPDATED/LOGIN_SUCCESS 전부 기록 확인
 
 ---
 
