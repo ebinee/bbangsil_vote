@@ -7,9 +7,12 @@ import com.bbangsil.clubsignup.domain.member.MemberRepository;
 import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.domain.term.Term;
 import com.bbangsil.clubsignup.domain.term.TermRepository;
+import com.bbangsil.clubsignup.dto.AdminMemberResponse;
 import com.bbangsil.clubsignup.dto.BulkMemberImportRequest;
 import com.bbangsil.clubsignup.dto.MemberImportResult;
 import com.bbangsil.clubsignup.dto.MemberImportRowResult;
+import com.bbangsil.clubsignup.dto.UpdateMemberRequest;
+import com.bbangsil.clubsignup.exception.MemberNotFoundException;
 import com.bbangsil.clubsignup.exception.TermNotFoundException;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +74,45 @@ public class MemberService {
         }
 
         return new MemberImportResult(totalRows, created, skipped, rows);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminMemberResponse> listMembers() {
+        return memberRepository.findAllByOrderByIdAsc().stream().map(this::toAdminResponse).toList();
+    }
+
+    @Transactional
+    public AdminMemberResponse updateMember(Long id, UpdateMemberRequest request) {
+        Member member = memberRepository.findById(id).orElseThrow(() -> new MemberNotFoundException(id));
+        Term term = request.termId() != null
+                ? termRepository.findById(request.termId()).orElseThrow(() -> new TermNotFoundException(request.termId()))
+                : null;
+        member.applyAdminUpdate(request.active(), term, request.role(), Boolean.TRUE.equals(request.unlock()));
+        auditLogRepository.save(AuditLog.of(null, "MEMBER_UPDATED", "member:" + member.getStudentId()));
+        return toAdminResponse(member);
+    }
+
+    @Transactional
+    public void resetPin(Long id) {
+        Member member = memberRepository.findById(id).orElseThrow(() -> new MemberNotFoundException(id));
+        String pin = derivePin(member.getStudentId());
+        member.resetPin(passwordEncoder.encode(pin));
+        auditLogRepository.save(AuditLog.of(null, "MEMBER_PIN_RESET", "member:" + member.getStudentId()));
+    }
+
+    private AdminMemberResponse toAdminResponse(Member member) {
+        Term term = member.getTerm();
+        return new AdminMemberResponse(
+                member.getId(),
+                member.getName(),
+                member.getStudentId(),
+                member.getRole(),
+                member.isActive(),
+                member.getFailedPinAttempts(),
+                member.getLockedUntil(),
+                term != null ? term.getId() : null,
+                term != null ? term.getName() : null,
+                member.getCreatedAt());
     }
 
     private ParsedRow parseRow(String line) {
