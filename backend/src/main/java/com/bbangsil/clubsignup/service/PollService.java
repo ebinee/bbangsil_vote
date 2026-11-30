@@ -103,7 +103,10 @@ public class PollService {
             // 익명성 자체는 깨지 않는다(다른 사람에게는 당연히 누구 건지 안 보임).
             Long memberId = (maskNames && !isSelf) ? null : voterId;
             String displayName = maskNames ? "익명" + position : vote.getMember().getName();
-            summaries.add(new VoterSummary(memberId, displayName, position, vote.getCreatedAt()));
+            // voteId는 관리자 조회에서만 내려준다 — 회원용 취소는 pollId+itemId 기반 엔드포인트를
+            // 이미 쓰고 있어서 필요 없고, 괜히 더 노출할 이유가 없다.
+            Long voteId = exposeIdentity ? vote.getId() : null;
+            summaries.add(new VoterSummary(voteId, memberId, displayName, position, vote.getCreatedAt()));
             position++;
         }
         return summaries;

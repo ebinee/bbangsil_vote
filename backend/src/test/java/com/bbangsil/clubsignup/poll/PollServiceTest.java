@@ -118,14 +118,15 @@ class PollServiceTest {
 
         assertThat(voter.memberId()).isEqualTo(me.getId());
         assertThat(voter.displayName()).isEqualTo(me.getName());
+        assertThat(voter.voteId()).isNull();
     }
 
     @Test
-    void adminView_exposesRealIdentityEvenForAnonymousPoll() {
+    void adminView_exposesRealIdentityAndVoteIdEvenForAnonymousPoll() {
         Poll poll = poll(true);
         PollItem item = item(poll);
         Member someone = member("poll-admin-view-1");
-        voteRepository.save(new Vote(item, someone));
+        Vote vote = voteRepository.save(new Vote(item, someone));
 
         List<PollResponse> asAdmin = pollService.listAllPollsForAdmin();
         PollResponse response = asAdmin.stream().filter(p -> p.id().equals(poll.getId())).findFirst().orElseThrow();
@@ -133,5 +134,6 @@ class PollServiceTest {
 
         assertThat(voter.memberId()).isEqualTo(someone.getId());
         assertThat(voter.displayName()).isEqualTo(someone.getName());
+        assertThat(voter.voteId()).isEqualTo(vote.getId());
     }
 }
