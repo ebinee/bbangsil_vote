@@ -107,6 +107,10 @@ public class Member {
         }
     }
 
+    public void changeName(String name) {
+        this.name = name;
+    }
+
     public void resetPin(String newPinHash) {
         this.pinHash = newPinHash;
         resetFailedAttempts();

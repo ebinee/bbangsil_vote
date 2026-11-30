@@ -1,0 +1,71 @@
+package com.bbangsil.clubsignup.service;
+
+import com.bbangsil.clubsignup.domain.audit.AuditLog;
+import com.bbangsil.clubsignup.domain.audit.AuditLogRepository;
+import com.bbangsil.clubsignup.domain.authsession.AuthSessionRepository;
+import com.bbangsil.clubsignup.domain.member.Member;
+import com.bbangsil.clubsignup.domain.member.MemberRepository;
+import com.bbangsil.clubsignup.dto.MeResponse;
+import com.bbangsil.clubsignup.exception.AccountLockedException;
+import com.bbangsil.clubsignup.exception.IncorrectPinException;
+import com.bbangsil.clubsignup.exception.MemberNotFoundException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 본인 계정 설정(이름/PIN 변경). */
+@Service
+@RequiredArgsConstructor
+public class AccountService {
+
+    private static final int PIN_FAILURE_THRESHOLD = 5;
+    private static final Duration LOCK_DURATION = Duration.ofMinutes(10);
+
+    private final MemberRepository memberRepository;
+    private final AuthSessionRepository authSessionRepository;
+    private final AuditLogRepository auditLogRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final SessionTokenHasher tokenHasher;
+    private final Clock clock;
+
+    @Transactional
+    public MeResponse changeName(Long memberId, String newName) {
+        Member member = findMember(memberId);
+        String oldName = member.getName();
+        member.changeName(newName.trim());
+        auditLogRepository.save(AuditLog.of(
+                member, "NAME_CHANGED", "member:" + member.getStudentId() + " " + oldName + " -> " + member.getName()));
+        return new MeResponse(member.getId(), member.getName(), member.getStudentId(), member.getRole());
+    }
+
+    /**
+     * 현재 PIN 확인 후 변경. 틀리면 로그인과 같은 실패 카운트/잠금에 합산한다(세션 탈취 시 PIN 추측 방지).
+     * 성공하면 지금 쓰는 세션을 뺀 나머지 기기의 세션은 모두 로그아웃시킨다.
+     */
+    @Transactional(noRollbackFor = {IncorrectPinException.class, AccountLockedException.class})
+    public void changePin(Long memberId, String currentRawToken, String currentPin, String newPin) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        Member member = findMember(memberId);
+
+        if (member.isLocked(now)) {
+            throw new AccountLockedException();
+        }
+        if (!passwordEncoder.matches(currentPin, member.getPinHash())) {
+            member.recordFailedPinAttempt(now, PIN_FAILURE_THRESHOLD, LOCK_DURATION);
+            auditLogRepository.save(AuditLog.of(member, "PIN_CHANGE_FAILED", "member:" + member.getStudentId()));
+            throw new IncorrectPinException();
+        }
+
+        member.resetPin(passwordEncoder.encode(newPin));
+        authSessionRepository.deleteByMember_IdAndTokenHashNot(member.getId(), tokenHasher.hash(currentRawToken));
+        auditLogRepository.save(AuditLog.of(member, "PIN_CHANGED", "member:" + member.getStudentId()));
+    }
+
+    private Member findMember(Long memberId) {
+        return memberRepository.findById(memberId).orElseThrow(() -> new MemberNotFoundException(memberId));
+    }
+}

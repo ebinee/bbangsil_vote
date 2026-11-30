@@ -45,10 +45,13 @@ export interface LoginResponse {
   role: MemberRole;
 }
 
-export interface RegisterRequest {
+export interface ChangeNameRequest {
   name: string;
-  studentId: string;
-  pin: string;
+}
+
+export interface ChangePinRequest {
+  currentPin: string;
+  newPin: string;
 }
 
 export interface LoginRequest {
@@ -99,6 +102,18 @@ export interface UpdateMemberRequest {
   termId?: number;
   role?: MemberRole;
   unlock?: boolean;
+}
+
+export interface BulkMemberUpdateRequest extends UpdateMemberRequest {
+  memberIds: number[];
+}
+
+export interface BulkMemberIdsRequest {
+  memberIds: number[];
+}
+
+export interface BulkActionResult {
+  affected: number;
 }
 
 export interface TermResponse {
