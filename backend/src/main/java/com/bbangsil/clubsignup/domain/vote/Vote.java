@@ -4,8 +4,6 @@ import com.bbangsil.clubsignup.domain.member.Member;
 import com.bbangsil.clubsignup.domain.pollitem.PollItem;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -36,32 +34,11 @@ public class Vote {
     @JoinColumn(name = "member_id", nullable = false)
     private Member member;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private VoteStatus status;
-
     @Column(name = "created_at", insertable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    private Vote(PollItem pollItem, Member member, VoteStatus status) {
+    public Vote(PollItem pollItem, Member member) {
         this.pollItem = pollItem;
         this.member = member;
-        this.status = status;
-    }
-
-    public static Vote confirmed(PollItem pollItem, Member member) {
-        return new Vote(pollItem, member, VoteStatus.CONFIRMED);
-    }
-
-    public static Vote waitlisted(PollItem pollItem, Member member) {
-        return new Vote(pollItem, member, VoteStatus.WAITLISTED);
-    }
-
-    public void cancel() {
-        this.status = VoteStatus.CANCELLED;
-    }
-
-    public void promoteToConfirmed() {
-        this.status = VoteStatus.CONFIRMED;
     }
 }

@@ -36,20 +36,16 @@ public class PollItem {
     @Column(name = "item_date")
     private LocalDate itemDate;
 
-    @Column
-    private Integer capacity;
-
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
     @Column(name = "created_at", insertable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    public PollItem(Poll poll, String label, LocalDate itemDate, Integer capacity, int displayOrder) {
+    public PollItem(Poll poll, String label, LocalDate itemDate, int displayOrder) {
         this.poll = poll;
         this.label = label;
         this.itemDate = itemDate;
-        this.capacity = capacity;
         this.displayOrder = displayOrder;
     }
 }

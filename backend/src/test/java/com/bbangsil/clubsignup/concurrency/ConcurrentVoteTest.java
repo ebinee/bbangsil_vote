@@ -7,12 +7,10 @@ import com.bbangsil.clubsignup.domain.member.Member;
 import com.bbangsil.clubsignup.domain.member.MemberRepository;
 import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.domain.poll.Poll;
-import com.bbangsil.clubsignup.domain.poll.PollCapacityMode;
 import com.bbangsil.clubsignup.domain.poll.PollRepository;
 import com.bbangsil.clubsignup.domain.pollitem.PollItem;
 import com.bbangsil.clubsignup.domain.pollitem.PollItemRepository;
 import com.bbangsil.clubsignup.domain.vote.VoteRepository;
-import com.bbangsil.clubsignup.domain.vote.VoteStatus;
 import com.bbangsil.clubsignup.dto.VoteResult;
 import com.bbangsil.clubsignup.service.VoteService;
 import java.time.LocalDateTime;
@@ -32,7 +30,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class ConcurrentVoteTest {
 
-    private static final int CAPACITY = 6;
     private static final int APPLICANT_COUNT = 150;
 
     @Autowired
@@ -63,69 +60,42 @@ class ConcurrentVoteTest {
     }
 
     @Test
-    void perItemCapacityIsNeverExceededUnderConcurrentVotes() throws Exception {
+    void concurrentVotesFromDistinctMembers_allSucceedWithoutDuplicates() throws Exception {
         LocalDateTime now = LocalDateTime.now();
-        Poll poll = pollRepository.save(
-                new Poll("동시투표", false, false, PollCapacityMode.PER_ITEM, null, now.minusHours(1), now.plusHours(1)));
-        PollItem item = pollItemRepository.save(new PollItem(poll, "항목", null, CAPACITY, 0));
+        Poll poll = pollRepository.save(new Poll("동시투표", false, false, now.minusHours(1), now.plusHours(1)));
+        PollItem item = pollItemRepository.save(new PollItem(poll, "항목", null, 0));
 
-        runConcurrentVotes(poll.getId(), item.getId());
+        List<Long> memberIds = createMembers(APPLICANT_COUNT, "distinct");
+        AtomicInteger failures = runConcurrently(
+                memberIds, memberId -> voteService.vote(poll.getId(), item.getId(), memberId));
 
-        long confirmed = voteRepository.countByPollItem_IdAndStatus(item.getId(), VoteStatus.CONFIRMED);
-        long waitlisted = voteRepository.countByPollItem_IdAndStatus(item.getId(), VoteStatus.WAITLISTED);
-        assertThat(confirmed).isEqualTo(CAPACITY);
-        assertThat(waitlisted).isEqualTo(APPLICANT_COUNT - CAPACITY);
+        assertThat(failures.get()).isZero();
+        assertThat(voteRepository.countByPollItem_Id(item.getId())).isEqualTo(APPLICANT_COUNT);
+        assertThat(voteRepository.findWithMemberByPollItemIdOrderByIdAsc(item.getId())).hasSize(APPLICANT_COUNT);
     }
 
     @Test
-    void totalCapacityIsNeverExceededAcrossItemsUnderConcurrentVotes() throws Exception {
+    void concurrentDuplicateVotesFromSameMember_onlyOneSucceeds() throws Exception {
         LocalDateTime now = LocalDateTime.now();
-        Poll poll = pollRepository.save(
-                new Poll("동시투표-total", false, true, PollCapacityMode.TOTAL, CAPACITY, now.minusHours(1), now.plusHours(1)));
-        PollItem itemA = pollItemRepository.save(new PollItem(poll, "A", null, null, 0));
-        PollItem itemB = pollItemRepository.save(new PollItem(poll, "B", null, null, 1));
+        Poll poll = pollRepository.save(new Poll("중복투표", false, false, now.minusHours(1), now.plusHours(1)));
+        PollItem item = pollItemRepository.save(new PollItem(poll, "항목", null, 0));
+        Member member = memberRepository.save(
+                new Member("중복-회원", "DUP-1", "dummy-pin-hash", MemberRole.MEMBER, null));
 
-        List<Long> memberIds = createMembers(APPLICANT_COUNT, "total");
-        int threadCount = APPLICANT_COUNT;
-        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-        CountDownLatch readyLatch = new CountDownLatch(threadCount);
-        CountDownLatch startLatch = new CountDownLatch(1);
-        AtomicInteger failures = new AtomicInteger();
-
-        List<Future<VoteResult>> futures = new ArrayList<>();
-        int index = 0;
-        for (Long memberId : memberIds) {
-            Long itemId = (index++ % 2 == 0) ? itemA.getId() : itemB.getId();
-            futures.add(executor.submit(() -> {
-                readyLatch.countDown();
-                startLatch.await();
-                try {
-                    return voteService.vote(poll.getId(), itemId, memberId);
-                } catch (RuntimeException ex) {
-                    failures.incrementAndGet();
-                    return null;
-                }
-            }));
+        int attempts = 30;
+        List<Long> memberIds = new ArrayList<>();
+        for (int i = 0; i < attempts; i++) {
+            memberIds.add(member.getId());
         }
+        AtomicInteger failures = runConcurrently(
+                memberIds, memberId -> voteService.vote(poll.getId(), item.getId(), memberId));
 
-        readyLatch.await(10, TimeUnit.SECONDS);
-        startLatch.countDown();
-        for (Future<VoteResult> future : futures) {
-            future.get(60, TimeUnit.SECONDS);
-        }
-        executor.shutdown();
-
-        assertThat(failures.get()).isZero();
-
-        long confirmed = voteRepository.countByPollItem_Poll_IdAndStatus(poll.getId(), VoteStatus.CONFIRMED);
-        long waitlisted = voteRepository.countByPollItem_Poll_IdAndStatus(poll.getId(), VoteStatus.WAITLISTED);
-        assertThat(confirmed).isEqualTo(CAPACITY);
-        assertThat(waitlisted).isEqualTo(APPLICANT_COUNT - CAPACITY);
+        assertThat(failures.get()).isEqualTo(attempts - 1);
+        assertThat(voteRepository.countByPollItem_Id(item.getId())).isEqualTo(1);
     }
 
-    private void runConcurrentVotes(Long pollId, Long itemId) throws Exception {
-        List<Long> memberIds = createMembers(APPLICANT_COUNT, "peritem");
-        int threadCount = APPLICANT_COUNT;
+    private AtomicInteger runConcurrently(List<Long> memberIds, VoteAttempt attempt) throws Exception {
+        int threadCount = memberIds.size();
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
         CountDownLatch readyLatch = new CountDownLatch(threadCount);
         CountDownLatch startLatch = new CountDownLatch(1);
@@ -137,7 +107,7 @@ class ConcurrentVoteTest {
                 readyLatch.countDown();
                 startLatch.await();
                 try {
-                    return voteService.vote(pollId, itemId, memberId);
+                    return attempt.vote(memberId);
                 } catch (RuntimeException ex) {
                     failures.incrementAndGet();
                     return null;
@@ -151,8 +121,7 @@ class ConcurrentVoteTest {
             future.get(60, TimeUnit.SECONDS);
         }
         executor.shutdown();
-
-        assertThat(failures.get()).isZero();
+        return failures;
     }
 
     private List<Long> createMembers(int count, String prefix) {
@@ -163,5 +132,10 @@ class ConcurrentVoteTest {
             ids.add(member.getId());
         }
         return ids;
+    }
+
+    @FunctionalInterface
+    private interface VoteAttempt {
+        VoteResult vote(Long memberId) throws Exception;
     }
 }

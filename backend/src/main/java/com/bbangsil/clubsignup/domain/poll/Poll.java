@@ -32,13 +32,6 @@ public class Poll {
     @Column(name = "multi_select", nullable = false)
     private boolean multiSelect;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "capacity_mode", nullable = false, length = 20)
-    private PollCapacityMode capacityMode;
-
-    @Column(name = "capacity_value")
-    private Integer capacityValue;
-
     @Column(name = "opens_at", nullable = false)
     private LocalDateTime opensAt;
 
@@ -56,15 +49,11 @@ public class Poll {
             String title,
             boolean anonymous,
             boolean multiSelect,
-            PollCapacityMode capacityMode,
-            Integer capacityValue,
             LocalDateTime opensAt,
             LocalDateTime closesAt) {
         this.title = title;
         this.anonymous = anonymous;
         this.multiSelect = multiSelect;
-        this.capacityMode = capacityMode;
-        this.capacityValue = capacityValue;
         this.opensAt = opensAt;
         this.closesAt = closesAt;
         this.status = PollStatus.ACTIVE;
