@@ -10,10 +10,8 @@ import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.domain.term.Term;
 import com.bbangsil.clubsignup.domain.term.TermRepository;
 import com.bbangsil.clubsignup.dto.LoginRequest;
-import com.bbangsil.clubsignup.dto.RegisterRequest;
 import com.bbangsil.clubsignup.exception.AccountLockedException;
 import com.bbangsil.clubsignup.exception.AccountNotEligibleException;
-import com.bbangsil.clubsignup.exception.DuplicateStudentIdException;
 import com.bbangsil.clubsignup.exception.InvalidCredentialsException;
 import com.bbangsil.clubsignup.service.AuthService;
 import java.time.Duration;
@@ -51,18 +49,6 @@ class AuthServiceTest {
 
     private Term currentTerm() {
         return termRepository.save(new Term("2026-2", LocalDate.now().minusDays(1), LocalDate.now().plusMonths(1)));
-    }
-
-    @Test
-    void register_success_andRejectsDuplicateStudentId() {
-        authService.register(new RegisterRequest("홍길동", "auth-1001", "1234"));
-
-        Member saved = memberRepository.findByStudentId("auth-1001").orElseThrow();
-        assertThat(saved.getTerm()).isNull();
-        assertThat(passwordEncoder.matches("1234", saved.getPinHash())).isTrue();
-
-        assertThatThrownBy(() -> authService.register(new RegisterRequest("다른이름", "auth-1001", "5678")))
-                .isInstanceOf(DuplicateStudentIdException.class);
     }
 
     @Test

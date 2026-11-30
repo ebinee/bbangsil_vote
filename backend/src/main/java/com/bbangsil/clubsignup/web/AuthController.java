@@ -5,7 +5,6 @@ import com.bbangsil.clubsignup.domain.member.MemberRepository;
 import com.bbangsil.clubsignup.dto.LoginRequest;
 import com.bbangsil.clubsignup.dto.LoginResponse;
 import com.bbangsil.clubsignup.dto.MeResponse;
-import com.bbangsil.clubsignup.dto.RegisterRequest;
 import com.bbangsil.clubsignup.exception.MemberNotFoundException;
 import com.bbangsil.clubsignup.service.AuthService;
 import com.bbangsil.clubsignup.service.SessionCookieFactory;
@@ -13,7 +12,6 @@ import com.bbangsil.clubsignup.service.SessionService.SessionPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -32,12 +30,6 @@ public class AuthController {
     private final AuthService authService;
     private final MemberRepository memberRepository;
     private final SessionCookieFactory cookieFactory;
-
-    @PostMapping("/register")
-    public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
-        authService.register(request);
-        return ResponseEntity.status(HttpStatus.CREATED).build();
-    }
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {

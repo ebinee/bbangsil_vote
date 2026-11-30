@@ -28,3 +28,9 @@ app:
     ttl-days: 90
     slide-threshold-hours: 24
     cross-site: ${SESSION_CROSS_SITE:false}
+  # 최초 관리자 생성(회원가입 API 없음). BOOTSTRAP_ADMIN_STUDENT_ID가 있을 때만 동작하고,
+  # DB에 ADMIN이 이미 있으면 아무것도 하지 않는다. 생성 후에는 환경변수를 지워도 된다.
+  bootstrap-admin:
+    name: ${BOOTSTRAP_ADMIN_NAME:관리자}
+    student-id: ${BOOTSTRAP_ADMIN_STUDENT_ID:}
+    pin: ${BOOTSTRAP_ADMIN_PIN:}

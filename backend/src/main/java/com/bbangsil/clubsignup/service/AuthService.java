@@ -7,13 +7,10 @@ import com.bbangsil.clubsignup.domain.authsession.AuthSession;
 import com.bbangsil.clubsignup.domain.authsession.AuthSessionRepository;
 import com.bbangsil.clubsignup.domain.member.Member;
 import com.bbangsil.clubsignup.domain.member.MemberRepository;
-import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.dto.LoginRequest;
 import com.bbangsil.clubsignup.dto.LoginResponse;
-import com.bbangsil.clubsignup.dto.RegisterRequest;
 import com.bbangsil.clubsignup.exception.AccountLockedException;
 import com.bbangsil.clubsignup.exception.AccountNotEligibleException;
-import com.bbangsil.clubsignup.exception.DuplicateStudentIdException;
 import com.bbangsil.clubsignup.exception.InvalidCredentialsException;
 import java.time.Clock;
 import java.time.Duration;
@@ -42,18 +39,13 @@ public class AuthService {
     public record LoginResult(String rawToken, Duration ttl, LoginResponse response) {
     }
 
-    @Transactional
-    public void register(RegisterRequest request) {
-        if (memberRepository.findByStudentId(request.studentId()).isPresent()) {
-            throw new DuplicateStudentIdException(request.studentId());
-        }
-        Member member = new Member(
-                request.name(), request.studentId(), passwordEncoder.encode(request.pin()), MemberRole.MEMBER, null);
-        memberRepository.save(member);
-        auditLogRepository.save(AuditLog.of(member, "REGISTER", "member:" + request.studentId()));
-    }
-
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    // 실패 횟수/잠금/LOGIN_FAILED 감사로그는 예외를 던진 뒤에도 커밋돼야 한다.
+    // noRollbackFor가 없으면 예외와 함께 롤백돼서 5회 잠금이 운영에서 절대 걸리지 않는다.
+    @Transactional(
+            isolation = Isolation.READ_COMMITTED,
+            noRollbackFor = {
+                InvalidCredentialsException.class, AccountLockedException.class, AccountNotEligibleException.class
+            })
     public LoginResult login(LoginRequest request) {
         LocalDateTime now = LocalDateTime.now(clock);
         Member member = memberRepository
