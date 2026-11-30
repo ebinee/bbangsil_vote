@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,38 +42,40 @@ public class PollService {
             pollItemRepository.save(new PollItem(poll, itemRequest.label(), itemRequest.itemDate(), order++));
         }
 
-        return toResponse(poll, true);
+        return toResponse(poll, true, null);
     }
 
     @Transactional
     public PollResponse updatePoll(Long pollId, UpdatePollRequest request) {
         Poll poll = pollRepository.findByIdForUpdate(pollId).orElseThrow(() -> new PollNotFoundException(pollId));
         poll.update(request.title(), request.opensAt(), request.closesAt(), request.status());
-        return toResponse(poll, true);
+        return toResponse(poll, true, null);
     }
 
     @Transactional(readOnly = true)
-    public List<PollResponse> listPublicPolls() {
+    public List<PollResponse> listPublicPolls(Long requesterId) {
         LocalDateTime now = LocalDateTime.now(clock);
         return pollRepository.findAllByOrderByOpensAtDesc().stream()
                 .filter(poll -> poll.isPublishedAt(now))
-                .map(poll -> toResponse(poll, false))
+                .map(poll -> toResponse(poll, false, requesterId))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public List<PollResponse> listAllPollsForAdmin() {
         return pollRepository.findAllByOrderByOpensAtDesc().stream()
-                .map(poll -> toResponse(poll, true))
+                .map(poll -> toResponse(poll, true, null))
                 .toList();
     }
 
-    private PollResponse toResponse(Poll poll, boolean exposeIdentity) {
-        boolean mask = !exposeIdentity && poll.isAnonymous();
+    private PollResponse toResponse(Poll poll, boolean exposeIdentity, Long requesterId) {
         List<PollItemResponse> itemResponses = new ArrayList<>();
         for (PollItem item : pollItemRepository.findByPoll_IdOrderByDisplayOrderAsc(poll.getId())) {
             itemResponses.add(new PollItemResponse(
-                    item.getId(), item.getLabel(), item.getItemDate(), toVoterSummaries(item, mask)));
+                    item.getId(),
+                    item.getLabel(),
+                    item.getItemDate(),
+                    toVoterSummaries(item, poll.isAnonymous(), exposeIdentity, requesterId)));
         }
 
         return new PollResponse(
@@ -86,13 +89,20 @@ public class PollService {
                 itemResponses);
     }
 
-    private List<VoterSummary> toVoterSummaries(PollItem item, boolean mask) {
+    private List<VoterSummary> toVoterSummaries(
+            PollItem item, boolean anonymous, boolean exposeIdentity, Long requesterId) {
+        boolean maskNames = anonymous && !exposeIdentity;
         List<Vote> votes = voteRepository.findWithMemberByPollItemIdOrderByIdAsc(item.getId());
         List<VoterSummary> summaries = new ArrayList<>();
         int position = 1;
         for (Vote vote : votes) {
-            Long memberId = mask ? null : vote.getMember().getId();
-            String displayName = mask ? "익명" + position : vote.getMember().getName();
+            Long voterId = vote.getMember().getId();
+            boolean isSelf = Objects.equals(requesterId, voterId);
+            // 익명 투표에서도 본인 투표의 memberId만은 그대로 노출한다 — 그래야 프론트가 "내 투표
+            // 취소" 버튼을 어디에 붙일지 알 수 있다. displayName은 본인에게도 여전히 마스킹해
+            // 익명성 자체는 깨지 않는다(다른 사람에게는 당연히 누구 건지 안 보임).
+            Long memberId = (maskNames && !isSelf) ? null : voterId;
+            String displayName = maskNames ? "익명" + position : vote.getMember().getName();
             summaries.add(new VoterSummary(memberId, displayName, position, vote.getCreatedAt()));
             position++;
         }
