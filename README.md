@@ -113,7 +113,7 @@ GET    /healthz
 - [x] **2단계** 로그인(이름+학번+4자리 PIN), 쿠키 기반 세션 발급·유지(90일, 24시간 스로틀 슬라이딩), PIN 시도 제한(5회/10분 잠금), **학기 기반 로그인 제한**(매 요청 재확인), 관리자 API(회원 목록/활성화/잠금 해제/PIN 재설정/역할·학기 배정, 학기 생성) — 완료. 관리자 페이지 "화면"(프론트)은 3~4단계.
 - [x] **3단계** 프론트(Next.js 16, App Router, TypeScript, Tailwind) — 로그인/가입 한 화면(`(auth)/login`), 투표 목록/투표/취소(3초 폴링, `(protected)/`), PWA(매니페스트+아이콘+설치용 no-op 서비스워커) — 완료. 관리자 화면은 4단계.
 - [x] **4단계** 운영진 화면(`(admin)/admin/`) — 투표 생성/전체 목록/투표 전체 취소, 항목별 수동 투표 추가·개별 취소, 회원 관리(활성화/학기 재배정/역할/잠금해제/PIN재설정/CSV 일괄등록/학기 생성), 감사로그 조회(최근 200건) — 완료. 백엔드에 `voteId` 노출(관리자 전용)과 `GET /admin/audit-logs`를 이번에 추가.
-- [ ] **5단계** 배포: 프론트 Vercel, 백엔드+DB Railway, GitHub Actions(테스트 게이트), 백업(Railway MySQL 스냅샷 + 별도 `mysqldump` 보관)
+- [~] **5단계** 배포 — 레포 쪽 준비(`backend/Dockerfile`, `PORT` 환경변수 지원, `.github/workflows/ci.yml` 테스트 게이트)는 완료. **Railway/Vercel 계정 생성·레포 연결·환경변수 입력은 대시보드에서 직접 해야 함**(아래 "배포 런북" 참고) — 아직 실제 배포는 안 됨. 백업 자동화도 아직.
 
 ## 디렉터리 구조
 
@@ -121,7 +121,9 @@ GET    /healthz
 
 ```
 .
+├── .github/workflows/ci.yml  # PR/push마다 백엔드 테스트 + 프론트 빌드/린트 (배포는 Railway/Vercel이 각자 담당)
 ├── backend/                 # Railway가 이 디렉토리를 보고 빌드
+│   ├── Dockerfile           # Railway 배포용 멀티스테이지 빌드
 │   ├── build.gradle.kts
 │   ├── settings.gradle.kts
 │   ├── src/
@@ -284,11 +286,39 @@ npm run dev   # http://localhost:3000
 ## 배포 메모
 
 - **프론트: Vercel** — `frontend/`를 Root Directory로 지정, GitHub 연결만 하면 push 시 자동 배포·HTTPS·커스텀 도메인까지 자동.
-- **백엔드+DB: Railway** — `backend/`를 Root Directory로 지정(Dockerfile 또는 Nixpacks로 Spring Boot 빌드), MySQL은 Railway 관리형 플러그인 사용. Hobby 플랜($5/월 기본 + 사용량)이면 이 규모(상시 저트래픽, 투표 시점에만 150명 내외 버스트)엔 충분. 서버 OS 패치·보안 업데이트를 관리자가 직접 할 필요가 없다는 게 이 조합을 고른 핵심 이유 — 내년 운영진이 서버 지식이 없어도 git push만으로 운영 가능.
+- **백엔드+DB: Railway** — `backend/`를 Root Directory로 지정(`backend/Dockerfile`로 빌드), MySQL은 Railway 관리형 플러그인 사용. Hobby 플랜($5/월 기본 + 사용량)이면 이 규모(상시 저트래픽, 투표 시점에만 150명 내외 버스트)엔 충분. 서버 OS 패치·보안 업데이트를 관리자가 직접 할 필요가 없다는 게 이 조합을 고른 핵심 이유 — 내년 운영진이 서버 지식이 없어도 git push만으로 운영 가능.
 - 비용은 당분간 본인이 부담(동아리 서버비 청구 전까지).
-- CORS: 백엔드에서 프론트 도메인만 명시적으로 허용(`Access-Control-Allow-Origin`), 쿠키는 `SameSite=None; Secure`.
-- 백업: Railway MySQL 백업 기능 + 주기적으로 `mysqldump`를 별도 저장소(Google Drive 등)에도 복제. 복구 절차를 한 번 직접 테스트해 둔다.
-- CI/CD: GitHub Actions에서 PR마다 `./gradlew test` 실행을 머지 전 게이트로 건다. 실제 배포 트리거는 Railway/Vercel의 GitHub 연동이 담당(별도 배포 스크립트 불필요).
+- CORS: 백엔드에서 프론트 도메인 **하나만** 명시적으로 허용(`WebConfig.addCorsMappings` — `allowedOrigins`가 문자열 하나라 복수 도메인 불가). Vercel 프리뷰 배포(PR마다 생기는 임의 도메인)는 이 상태로는 API 호출이 CORS에서 막힌다 — 프로덕션 배포만 쓰고 프리뷰에서 API 연동 확인이 필요해지면 그때 `allowedOrigins`를 리스트로 바꾼다.
+- 쿠키: `SESSION_CROSS_SITE=true`로 켜면 `SameSite=None; Secure`가 된다(로컬 개발 기본값은 `false`).
+- 백업: Railway MySQL 백업 기능 + 주기적으로 `mysqldump`를 별도 저장소(Google Drive 등)에도 복제. 복구 절차를 한 번 직접 테스트해 둔다. 자동화(GitHub Actions 스케줄 등)는 아직 안 함 — 저장 위치가 정해지면 추가.
+- CI: `.github/workflows/ci.yml` — PR/main push마다 백엔드 테스트(MySQL 서비스 컨테이너)와 프론트 빌드/린트를 돌린다. 실제 배포 트리거는 Railway/Vercel의 GitHub 연동이 각자 담당(이 워크플로우는 순수 테스트 게이트, 배포는 안 함).
+
+### 배포 런북 (처음 배포할 때 순서대로)
+
+아래는 Railway/Vercel 대시보드에서 **직접** 해야 하는 단계다(계정 생성, 레포 연결, 환경변수 입력은
+API로 대신할 수 없음).
+
+1. **Railway — 백엔드+DB 먼저**
+   1. Railway에서 새 프로젝트 생성 → GitHub 레포 연결, 서비스의 **Root Directory를 `backend`**로 지정(Dockerfile 자동 인식됨).
+   2. 같은 프로젝트에 **MySQL 플러그인 추가**.
+   3. 백엔드 서비스의 Variables에 다음을 설정(MySQL 플러그인 값은 Railway가 `${{MySQL.MYSQLHOST}}` 식으로 참조 가능하게 해줌):
+      ```
+      DB_URL=jdbc:mysql://${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+      DB_USERNAME=${{MySQL.MYSQLUSER}}
+      DB_PASSWORD=${{MySQL.MYSQLPASSWORD}}
+      SESSION_CROSS_SITE=true
+      FRONTEND_ORIGIN=(일단 아무 값, 3번에서 Vercel URL 나오면 다시 채움)
+      ```
+      (`PORT`는 Railway가 알아서 주입 — `application.yml`이 이미 `${PORT:${SERVER_PORT:8080}}`로 받게 되어 있음)
+   4. 배포 후 Railway가 주는 공개 도메인(예: `club-signup-production.up.railway.app`)을 기록해 둔다.
+2. **Vercel — 프론트**
+   1. Vercel에서 같은 GitHub 레포 Import → **Root Directory를 `frontend`**로 지정.
+   2. 환경변수 `NEXT_PUBLIC_API_BASE_URL`에 1번에서 기록한 Railway 도메인(`https://...`)을 설정.
+   3. 배포 후 Vercel이 주는 프로덕션 도메인을 기록.
+3. **Railway로 돌아가서 FRONTEND_ORIGIN 갱신**
+   - 2번에서 받은 Vercel 도메인(`https://...`)을 Railway 백엔드 서비스의 `FRONTEND_ORIGIN`에 설정하고 재배포.
+4. **최초 관리자 생성** — README 상단 "최초 관리자 계정은 수동으로" 참고(Railway MySQL에 직접 접속해 `UPDATE member SET role='ADMIN' ...`).
+5. **배포 확인** — Vercel 도메인으로 접속 → 가입 → (Railway MySQL에서 학기 배정) → 로그인 → 투표까지 한 번 실제로 해본다.
 
 ## 라이선스
 

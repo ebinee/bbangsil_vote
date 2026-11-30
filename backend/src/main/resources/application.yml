@@ -17,7 +17,8 @@ spring:
     locations: classpath:db/migration
 
 server:
-  port: ${SERVER_PORT:8080}
+  # Railway는 포트를 PORT 환경변수로 주입한다. 로컬/다른 호스팅에서는 SERVER_PORT를 쓴다.
+  port: ${PORT:${SERVER_PORT:8080}}
 
 app:
   cors:

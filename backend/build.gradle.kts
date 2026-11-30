@@ -39,3 +39,9 @@ dependencies {
 tasks.withType<Test> {
     useJUnitPlatform()
 }
+
+// 실행 가능한 bootJar 하나만 만든다 — 기본적으로 Spring Boot Gradle 플러그인은 실행 불가능한
+// plain jar도 같이 만드는데, 배포 Dockerfile이 build/libs/*.jar를 그대로 집어 쓰므로 하나만 남긴다.
+tasks.named<Jar>("jar") {
+    enabled = false
+}
