@@ -1,6 +1,39 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "OmyuPretty";
+  src: url("/fonts/omyu-pretty.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: "OmyuPretty", "Apple SD Gothic Neo", "Malgun Gothic", var(--font-geist-sans);
+
+  /* 크림 톤 하나로 단조롭게 — 포인트는 같은 브릭 색조의 accent 하나만 */
+  --color-cream: #f3e6c7;
+  --color-paper: #fbf5e8;
+  --color-ink: #2e1b12;
+  --color-ink-soft: #6e5c47;
+  --color-line: #e6d6ac;
+  --color-accent: #8a3a28;
+  --color-accent-dark: #5e2415;
+}
+
+/* 제목류에만 손글씨 톤을 입힌다 — 본문/라벨/버튼/표 데이터는 시스템 폰트 그대로. */
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+
+/* iOS Safari는 입력창 font-size가 16px 미만이면 포커스 시 자동으로 확대한다.
+   Tailwind text-sm(14px)을 그대로 쓰는 입력창이 많아서 전역으로 막아둔다. */
+input,
+select,
+textarea {
+  font-size: 16px;
 }

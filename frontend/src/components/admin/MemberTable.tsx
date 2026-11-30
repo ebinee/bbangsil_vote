@@ -29,9 +29,9 @@ function MemberRow({ member, terms }: { member: AdminMemberResponse; terms: Term
   const isLocked = member.lockedUntil !== null && new Date(member.lockedUntil) > new Date();
 
   return (
-    <tr className="border-b border-zinc-100 text-sm">
+    <tr className="border-b border-line text-sm">
       <td className="px-3 py-2">{member.name}</td>
-      <td className="px-3 py-2 text-zinc-500">{member.studentId}</td>
+      <td className="px-3 py-2 text-ink-soft">{member.studentId}</td>
       <td className="px-3 py-2">
         <button
           type="button"
@@ -42,7 +42,7 @@ function MemberRow({ member, terms }: { member: AdminMemberResponse; terms: Term
             run(() => patchMember(member.id, { role: next }));
           }}
           className={`rounded-full px-2 py-0.5 text-xs ${
-            member.role === "ADMIN" ? "bg-indigo-100 text-indigo-700" : "bg-zinc-100 text-zinc-600"
+            member.role === "ADMIN" ? "bg-accent/10 text-accent-dark" : "bg-cream text-ink-soft"
           }`}
         >
           {member.role}
@@ -57,7 +57,7 @@ function MemberRow({ member, terms }: { member: AdminMemberResponse; terms: Term
             if (!termId) return;
             run(() => patchMember(member.id, { termId }));
           }}
-          className="rounded border border-zinc-300 px-1 py-0.5 text-xs"
+          className="rounded border border-line px-1 py-0.5 text-xs"
         >
           <option value="">(미배정)</option>
           {terms.map((term) => (
@@ -90,7 +90,7 @@ function MemberRow({ member, terms }: { member: AdminMemberResponse; terms: Term
             잠김 - 해제
           </button>
         ) : (
-          <span className="text-xs text-zinc-400">-</span>
+          <span className="text-xs text-ink-soft">-</span>
         )}
       </td>
       <td className="px-3 py-2">
@@ -104,7 +104,7 @@ function MemberRow({ member, terms }: { member: AdminMemberResponse; terms: Term
               await mutate("/admin/members");
             });
           }}
-          className="rounded border border-zinc-300 px-2 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100"
+          className="rounded border border-line px-2 py-0.5 text-xs text-ink-soft hover:bg-cream"
         >
           PIN 재설정
         </button>
@@ -120,9 +120,9 @@ function MemberRow({ member, terms }: { member: AdminMemberResponse; terms: Term
 
 export function MemberTable({ members, terms }: { members: AdminMemberResponse[]; terms: TermResponse[] }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm">
+    <div className="overflow-x-auto rounded-xl border border-line bg-paper shadow-sm">
       <table className="w-full text-left">
-        <thead className="bg-zinc-50 text-xs uppercase text-zinc-500">
+        <thead className="bg-cream text-xs uppercase text-ink-soft">
           <tr>
             <th className="px-3 py-2">이름</th>
             <th className="px-3 py-2">학번</th>

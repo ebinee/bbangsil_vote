@@ -8,11 +8,11 @@ export default function AdminAuditLogPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-4 py-6">
-      <h2 className="text-lg font-semibold text-zinc-900">감사로그 (최근 200건)</h2>
-      {isLoading && <p className="text-sm text-zinc-500">불러오는 중...</p>}
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white shadow-sm">
+      <h2 className="text-2xl text-ink">감사로그 (최근 200건)</h2>
+      {isLoading && <p className="text-sm text-ink-soft">불러오는 중...</p>}
+      <div className="overflow-x-auto rounded-xl border border-line bg-paper shadow-sm">
         <table className="w-full text-left text-sm">
-          <thead className="bg-zinc-50 text-xs uppercase text-zinc-500">
+          <thead className="bg-cream text-xs uppercase text-ink-soft">
             <tr>
               <th className="px-3 py-2">시각</th>
               <th className="px-3 py-2">행위자</th>
@@ -22,11 +22,11 @@ export default function AdminAuditLogPage() {
           </thead>
           <tbody>
             {logs?.map((log) => (
-              <tr key={log.id} className="border-b border-zinc-100">
-                <td className="px-3 py-2 text-xs text-zinc-500">{log.createdAt}</td>
+              <tr key={log.id} className="border-b border-line">
+                <td className="px-3 py-2 text-xs text-ink-soft">{log.createdAt}</td>
                 <td className="px-3 py-2">{log.actorName ?? "-"}</td>
                 <td className="px-3 py-2 font-mono text-xs">{log.action}</td>
-                <td className="px-3 py-2 text-zinc-600">{log.target}</td>
+                <td className="px-3 py-2 text-ink-soft">{log.target}</td>
               </tr>
             ))}
           </tbody>

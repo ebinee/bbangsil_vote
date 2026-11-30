@@ -12,7 +12,7 @@ function formatTime(iso: string): string {
 
 export function VoterList({ voters, myMemberId }: { voters: VoterSummary[]; myMemberId?: number }) {
   if (voters.length === 0) {
-    return <p className="text-xs text-zinc-400">아직 투표한 사람이 없어요</p>;
+    return <p className="text-xs text-ink-soft">아직 투표한 사람이 없어요</p>;
   }
 
   return (
@@ -21,14 +21,14 @@ export function VoterList({ voters, myMemberId }: { voters: VoterSummary[]; myMe
         <li
           key={voter.position}
           className={`flex items-center justify-between rounded px-2 py-1 ${
-            voter.memberId !== null && voter.memberId === myMemberId ? "bg-indigo-50 text-indigo-700" : "text-zinc-600"
+            voter.memberId !== null && voter.memberId === myMemberId ? "bg-accent/10 text-accent-dark" : "text-ink-soft"
           }`}
         >
           <span>
             {voter.position}. {voter.displayName}
             {voter.memberId !== null && voter.memberId === myMemberId ? " (나)" : ""}
           </span>
-          <span className="text-xs text-zinc-400">{formatTime(voter.createdAt)}</span>
+          <span className="text-xs text-ink-soft">{formatTime(voter.createdAt)}</span>
         </li>
       ))}
     </ol>

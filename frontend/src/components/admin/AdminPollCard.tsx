@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { mutate } from "swr";
 import { apiFetch, ApiError } from "@/lib/api";
-import type { AdminMemberResponse, PollResponse, UpdatePollRequest } from "@/lib/types";
+import type { PollResponse, UpdatePollRequest } from "@/lib/types";
 import { AdminPollItemRow } from "@/components/admin/AdminPollItemRow";
 
-export function AdminPollCard({ poll, members }: { poll: PollResponse; members: AdminMemberResponse[] }) {
+export function AdminPollCard({ poll }: { poll: PollResponse }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,21 +26,21 @@ export function AdminPollCard({ poll, members }: { poll: PollResponse; members: 
   }
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+    <section className="rounded-xl border border-line bg-paper p-4 shadow-sm">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h3 className="text-lg font-semibold text-zinc-900">{poll.title}</h3>
+        <h3 className="text-xl text-ink">{poll.title}</h3>
         <span
           className={`rounded-full px-2 py-0.5 text-xs ${
-            poll.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-500"
+            poll.status === "ACTIVE" ? "bg-accent/10 text-accent-dark" : "bg-cream text-ink-soft"
           }`}
         >
           {poll.status === "ACTIVE" ? "진행중" : "취소됨"}
         </span>
-        {poll.anonymous && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">익명</span>}
+        {poll.anonymous && <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">익명</span>}
         {poll.multiSelect && (
-          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">복수선택</span>
+          <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">복수선택</span>
         )}
-        <span className="text-xs text-zinc-400">
+        <span className="text-xs text-ink-soft">
           {poll.opensAt} ~ {poll.closesAt}
         </span>
         {poll.status === "ACTIVE" && (
@@ -57,7 +57,7 @@ export function AdminPollCard({ poll, members }: { poll: PollResponse; members: 
 
       <div className="space-y-2">
         {poll.items.map((item) => (
-          <AdminPollItemRow key={item.id} pollId={poll.id} item={item} members={members} />
+          <AdminPollItemRow key={item.id} item={item} />
         ))}
       </div>
       {error && <p className="mt-2 text-xs text-red-600">{error}</p>}

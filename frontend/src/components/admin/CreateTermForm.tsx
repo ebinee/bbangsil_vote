@@ -36,32 +36,32 @@ export function CreateTermForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
-      <h3 className="font-semibold text-zinc-900">학기 생성</h3>
+    <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-line bg-paper p-4 shadow-sm">
+      <h3 className="text-lg text-ink">학기 생성</h3>
       <div className="flex flex-wrap gap-2">
         <input
           type="text"
           placeholder="예: 2026-2"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="flex-1 rounded-md border border-line px-3 py-2 text-sm focus:border-accent focus:outline-none"
         />
         <input
           type="date"
           value={startDate}
           onChange={(e) => setStartDate(e.target.value)}
-          className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="rounded-md border border-line px-3 py-2 text-sm focus:border-accent focus:outline-none"
         />
         <input
           type="date"
           value={endDate}
           onChange={(e) => setEndDate(e.target.value)}
-          className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="rounded-md border border-line px-3 py-2 text-sm focus:border-accent focus:outline-none"
         />
         <button
           type="submit"
           disabled={submitting}
-          className="rounded-md bg-zinc-700 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-paper hover:bg-accent-dark disabled:opacity-50"
         >
           생성
         </button>

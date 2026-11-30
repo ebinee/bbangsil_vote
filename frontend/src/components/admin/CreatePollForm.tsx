@@ -5,23 +5,74 @@ import { mutate } from "swr";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { CreatePollRequest, PollItemRequest, PollResponse } from "@/lib/types";
 
+type ItemMode = "text" | "date";
+
 interface ItemDraft {
   label: string;
   itemDate: string;
+}
+
+function toDateTimeLocal(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function addHours(dateTimeLocal: string, hours: number): string {
+  const date = new Date(dateTimeLocal);
+  date.setHours(date.getHours() + hours);
+  return toDateTimeLocal(date);
+}
+
+function formatDateLabel(dateStr: string): string {
+  const date = new Date(`${dateStr}T00:00:00`);
+  return date.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
+}
+
+function defaultOpensAt(): string {
+  return toDateTimeLocal(new Date());
+}
+
+function defaultClosesAt(opensAt: string): string {
+  return addHours(opensAt, 3);
 }
 
 export function CreatePollForm() {
   const [title, setTitle] = useState("");
   const [anonymous, setAnonymous] = useState(false);
   const [multiSelect, setMultiSelect] = useState(true);
-  const [opensAt, setOpensAt] = useState("");
-  const [closesAt, setClosesAt] = useState("");
+  const [opensAt, setOpensAt] = useState(defaultOpensAt);
+  const [closesAt, setClosesAt] = useState(() => defaultClosesAt(defaultOpensAt()));
+  const [closesAtTouched, setClosesAtTouched] = useState(false);
+  const [itemMode, setItemMode] = useState<ItemMode>("text");
   const [items, setItems] = useState<ItemDraft[]>([{ label: "", itemDate: "" }]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function updateItem(index: number, patch: Partial<ItemDraft>) {
-    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  function handleOpensAtChange(value: string) {
+    setOpensAt(value);
+    if (!closesAtTouched) {
+      setClosesAt(addHours(value, 3));
+    }
+  }
+
+  function handleClosesAtChange(value: string) {
+    setClosesAtTouched(true);
+    setClosesAt(value);
+  }
+
+  function handleItemModeChange(mode: ItemMode) {
+    setItemMode(mode);
+    setItems([{ label: "", itemDate: "" }]);
+  }
+
+  function updateItemLabel(index: number, label: string) {
+    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, label } : item)));
+  }
+
+  function updateItemDate(index: number, itemDate: string) {
+    setItems((prev) =>
+      prev.map((item, i) => (i === index ? { itemDate, label: itemDate ? formatDateLabel(itemDate) : "" } : item)),
+    );
   }
 
   function addItemRow() {
@@ -32,13 +83,28 @@ export function CreatePollForm() {
     setItems((prev) => prev.filter((_, i) => i !== index));
   }
 
+  function resetForm() {
+    setTitle("");
+    setAnonymous(false);
+    setMultiSelect(true);
+    const nextOpensAt = defaultOpensAt();
+    setOpensAt(nextOpensAt);
+    setClosesAt(defaultClosesAt(nextOpensAt));
+    setClosesAtTouched(false);
+    setItemMode("text");
+    setItems([{ label: "", itemDate: "" }]);
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
 
-    const cleanItems: PollItemRequest[] = items
-      .filter((item) => item.label.trim().length > 0)
-      .map((item) => ({ label: item.label.trim(), itemDate: item.itemDate || null }));
+    const cleanItems: PollItemRequest[] =
+      itemMode === "text"
+        ? items.filter((item) => item.label.trim().length > 0).map((item) => ({ label: item.label.trim(), itemDate: null }))
+        : items
+            .filter((item) => item.itemDate.length > 0)
+            .map((item) => ({ label: item.label, itemDate: item.itemDate }));
 
     if (title.trim().length === 0 || cleanItems.length === 0 || !opensAt || !closesAt) {
       setError("제목, 발행/마감 시각, 항목을 1개 이상 입력하세요");
@@ -58,12 +124,7 @@ export function CreatePollForm() {
     try {
       await apiFetch<PollResponse>("/admin/polls", { method: "POST", body: JSON.stringify(request) });
       await mutate("/admin/polls");
-      setTitle("");
-      setAnonymous(false);
-      setMultiSelect(true);
-      setOpensAt("");
-      setClosesAt("");
-      setItems([{ label: "", itemDate: "" }]);
+      resetForm();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "투표 생성에 실패했습니다");
     } finally {
@@ -72,20 +133,20 @@ export function CreatePollForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
-      <h2 className="text-lg font-semibold text-zinc-900">새 투표 만들기</h2>
+    <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-line bg-paper p-4 shadow-sm">
+      <h2 className="text-xl text-ink">새 투표 만들기</h2>
 
       <div>
-        <label className="mb-1 block text-sm font-medium text-zinc-700">제목</label>
+        <label className="mb-1 block text-sm font-medium text-ink-soft">제목</label>
         <input
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="w-full rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
         />
       </div>
 
-      <div className="flex gap-4 text-sm text-zinc-700">
+      <div className="flex gap-4 text-sm text-ink-soft">
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} />
           익명
@@ -98,48 +159,70 @@ export function CreatePollForm() {
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700">발행 시각</label>
+          <label className="mb-1 block text-sm font-medium text-ink-soft">발행 시각</label>
           <input
             type="datetime-local"
             value={opensAt}
-            onChange={(e) => setOpensAt(e.target.value)}
-            className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            onChange={(e) => handleOpensAtChange(e.target.value)}
+            className="w-full rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
           />
         </div>
         <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700">마감 시각</label>
+          <label className="mb-1 block text-sm font-medium text-ink-soft">마감 시각</label>
           <input
             type="datetime-local"
             value={closesAt}
-            onChange={(e) => setClosesAt(e.target.value)}
-            className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            onChange={(e) => handleClosesAtChange(e.target.value)}
+            className="w-full rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
           />
         </div>
       </div>
 
       <div>
-        <label className="mb-1 block text-sm font-medium text-zinc-700">항목</label>
+        <div className="mb-2 flex items-center justify-between">
+          <label className="block text-sm font-medium text-ink-soft">항목</label>
+          <div className="flex rounded-md bg-cream p-0.5 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => handleItemModeChange("text")}
+              className={`rounded px-2 py-1 ${itemMode === "text" ? "bg-paper text-accent shadow-sm" : "text-ink-soft"}`}
+            >
+              텍스트
+            </button>
+            <button
+              type="button"
+              onClick={() => handleItemModeChange("date")}
+              className={`rounded px-2 py-1 ${itemMode === "date" ? "bg-paper text-accent shadow-sm" : "text-ink-soft"}`}
+            >
+              날짜
+            </button>
+          </div>
+        </div>
+
         <div className="space-y-2">
           {items.map((item, index) => (
             <div key={index} className="flex gap-2">
-              <input
-                type="text"
-                placeholder="항목 이름"
-                value={item.label}
-                onChange={(e) => updateItem(index, { label: e.target.value })}
-                className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              />
-              <input
-                type="date"
-                value={item.itemDate}
-                onChange={(e) => updateItem(index, { itemDate: e.target.value })}
-                className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              />
+              {itemMode === "text" ? (
+                <input
+                  type="text"
+                  placeholder="항목 이름"
+                  value={item.label}
+                  onChange={(e) => updateItemLabel(index, e.target.value)}
+                  className="flex-1 rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
+                />
+              ) : (
+                <input
+                  type="date"
+                  value={item.itemDate}
+                  onChange={(e) => updateItemDate(index, e.target.value)}
+                  className="flex-1 rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
+                />
+              )}
               <button
                 type="button"
                 onClick={() => removeItemRow(index)}
                 disabled={items.length <= 1}
-                className="rounded-md border border-zinc-300 px-2 text-xs text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+                className="rounded-md border border-line px-2 text-xs text-ink-soft hover:bg-cream disabled:opacity-30"
               >
                 삭제
               </button>
@@ -149,7 +232,7 @@ export function CreatePollForm() {
         <button
           type="button"
           onClick={addItemRow}
-          className="mt-2 text-xs font-medium text-indigo-600 hover:underline"
+          className="mt-2 text-xs font-medium text-accent hover:underline"
         >
           + 항목 추가
         </button>
@@ -160,7 +243,7 @@ export function CreatePollForm() {
       <button
         type="submit"
         disabled={submitting}
-        className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+        className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-paper hover:bg-accent-dark disabled:opacity-50"
       >
         {submitting ? "만드는 중..." : "투표 만들기"}
       </button>

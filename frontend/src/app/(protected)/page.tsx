@@ -13,9 +13,9 @@ export default function PollListPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 px-4 py-6">
-      {isLoading && <p className="text-sm text-zinc-500">불러오는 중...</p>}
+      {isLoading && <p className="text-sm text-ink-soft">불러오는 중...</p>}
       {error && <p className="text-sm text-red-600">투표 목록을 불러오지 못했습니다</p>}
-      {polls && polls.length === 0 && <p className="text-sm text-zinc-500">아직 열린 투표가 없어요</p>}
+      {polls && polls.length === 0 && <p className="text-sm text-ink-soft">아직 열린 투표가 없어요</p>}
       {polls?.map((poll) => (
         <PollCard key={poll.id} poll={poll} myMemberId={user?.id} />
       ))}

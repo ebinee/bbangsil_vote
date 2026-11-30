@@ -10,16 +10,16 @@ export function PollCard({ poll, myMemberId }: { poll: PollResponse; myMemberId?
       null);
 
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+    <section className="rounded-xl border border-line bg-paper p-4 shadow-sm">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold text-zinc-900">{poll.title}</h2>
+        <h2 className="text-xl text-ink">{poll.title}</h2>
         {poll.anonymous && (
-          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">익명</span>
+          <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">익명</span>
         )}
         {poll.multiSelect && (
-          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">복수선택</span>
+          <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">복수선택</span>
         )}
-        {isClosed && <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs text-red-600">마감</span>}
+        {isClosed && <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">마감</span>}
       </div>
 
       <div className="space-y-2">

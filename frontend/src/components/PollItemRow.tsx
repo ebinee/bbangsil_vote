@@ -60,18 +60,18 @@ export function PollItemRow({
   const voteDisabled = isClosed || blockedBySingleSelect || pending;
 
   return (
-    <div className="rounded-lg border border-zinc-200 p-3">
+    <div className="rounded-lg border border-line p-3">
       <div className="mb-2 flex items-center justify-between">
         <div>
-          <p className="font-medium text-zinc-800">{item.label}</p>
-          {dateLabel && <p className="text-xs text-zinc-500">{dateLabel}</p>}
+          <p className="font-medium text-ink">{item.label}</p>
+          {dateLabel && <p className="text-xs text-ink-soft">{dateLabel}</p>}
         </div>
         {myVote ? (
           <button
             type="button"
             onClick={handleCancel}
             disabled={pending}
-            className="rounded-md border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-50"
+            className="rounded-md border border-line px-3 py-1 text-xs font-medium text-ink-soft hover:bg-cream disabled:opacity-50"
           >
             {pending ? "처리 중" : "투표 취소"}
           </button>
@@ -81,7 +81,7 @@ export function PollItemRow({
             onClick={handleVote}
             disabled={voteDisabled}
             title={blockedBySingleSelect ? "이미 이 투표의 다른 항목에 투표했어요" : undefined}
-            className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
+            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-paper hover:bg-accent-dark disabled:opacity-40"
           >
             {pending ? "처리 중" : isClosed ? "마감" : "투표"}
           </button>

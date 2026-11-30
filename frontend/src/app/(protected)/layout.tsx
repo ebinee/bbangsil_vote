@@ -17,7 +17,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
 
   if (isLoading || !isLoggedIn) {
     return (
-      <div className="flex min-h-full flex-1 items-center justify-center text-sm text-zinc-500">
+      <div className="flex min-h-full flex-1 items-center justify-center text-sm text-ink-soft">
         불러오는 중...
       </div>
     );

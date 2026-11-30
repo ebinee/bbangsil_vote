@@ -18,7 +18,7 @@ export default function LoginPage() {
   return (
     <main className="flex flex-1 items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm">
-        <h1 className="mb-8 text-center text-2xl font-semibold text-zinc-900">동아리 투표</h1>
+        <h1 className="mb-8 text-center text-3xl text-ink">동아리 투표</h1>
         <AuthForm />
       </div>
     </main>
