@@ -2,16 +2,21 @@ package com.bbangsil.clubsignup.service;
 
 import com.bbangsil.clubsignup.domain.audit.AuditLog;
 import com.bbangsil.clubsignup.domain.audit.AuditLogRepository;
+import com.bbangsil.clubsignup.domain.authsession.AuthSessionRepository;
 import com.bbangsil.clubsignup.domain.member.Member;
 import com.bbangsil.clubsignup.domain.member.MemberRepository;
 import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.domain.term.Term;
 import com.bbangsil.clubsignup.domain.term.TermRepository;
+import com.bbangsil.clubsignup.domain.vote.VoteRepository;
 import com.bbangsil.clubsignup.dto.AdminMemberResponse;
+import com.bbangsil.clubsignup.dto.BulkActionResult;
 import com.bbangsil.clubsignup.dto.BulkMemberImportRequest;
+import com.bbangsil.clubsignup.dto.BulkMemberUpdateRequest;
 import com.bbangsil.clubsignup.dto.MemberImportResult;
 import com.bbangsil.clubsignup.dto.MemberImportRowResult;
 import com.bbangsil.clubsignup.dto.UpdateMemberRequest;
+import com.bbangsil.clubsignup.exception.InvalidAdminActionException;
 import com.bbangsil.clubsignup.exception.MemberNotFoundException;
 import com.bbangsil.clubsignup.exception.TermNotFoundException;
 import java.util.ArrayList;
@@ -29,6 +34,8 @@ public class MemberService {
 
     private final MemberRepository memberRepository;
     private final TermRepository termRepository;
+    private final VoteRepository voteRepository;
+    private final AuthSessionRepository authSessionRepository;
     private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
 
@@ -82,22 +89,96 @@ public class MemberService {
     }
 
     @Transactional
-    public AdminMemberResponse updateMember(Long id, UpdateMemberRequest request) {
+    public AdminMemberResponse updateMember(Long actorId, Long id, UpdateMemberRequest request) {
         Member member = memberRepository.findById(id).orElseThrow(() -> new MemberNotFoundException(id));
-        Term term = request.termId() != null
-                ? termRepository.findById(request.termId()).orElseThrow(() -> new TermNotFoundException(request.termId()))
-                : null;
-        member.applyAdminUpdate(request.active(), term, request.role(), Boolean.TRUE.equals(request.unlock()));
-        auditLogRepository.save(AuditLog.of(null, "MEMBER_UPDATED", "member:" + member.getStudentId()));
+        Term term = resolveTerm(request.termId());
+        applyUpdate(actorId, member, term, request);
         return toAdminResponse(member);
+    }
+
+    /** 선택한 회원 전체에 같은 변경을 적용한다. 하나라도 실패하면(예: 본인 강등) 전체가 롤백된다. */
+    @Transactional
+    public BulkActionResult bulkUpdate(Long actorId, BulkMemberUpdateRequest request) {
+        List<Member> members = findAll(request.memberIds());
+        Term term = resolveTerm(request.termId());
+        UpdateMemberRequest update = request.toUpdate();
+        members.forEach(member -> applyUpdate(actorId, member, term, update));
+        return new BulkActionResult(members.size());
     }
 
     @Transactional
     public void resetPin(Long id) {
         Member member = memberRepository.findById(id).orElseThrow(() -> new MemberNotFoundException(id));
+        resetPinToDefault(member);
+    }
+
+    @Transactional
+    public BulkActionResult bulkResetPin(List<Long> memberIds) {
+        List<Member> members = findAll(memberIds);
+        members.forEach(this::resetPinToDefault);
+        return new BulkActionResult(members.size());
+    }
+
+    /**
+     * 회원 삭제. 그 회원의 투표·로그인 세션도 함께 지운다(다른 회원 순서는 취소와 같은 방식으로 당겨짐).
+     * 감사로그는 분쟁 근거라 지우지 않고 작성자 연결만 끊는다(target에 학번/이름이 남음).
+     */
+    @Transactional
+    public BulkActionResult bulkDelete(Long actorId, List<Long> memberIds) {
+        if (memberIds.contains(actorId)) {
+            throw new InvalidAdminActionException("본인 계정은 삭제할 수 없습니다");
+        }
+        List<Member> members = findAll(memberIds);
+        List<Long> ids = members.stream().map(Member::getId).toList();
+        List<String> targets = members.stream()
+                .map(member -> "member:" + member.getStudentId() + " " + member.getName())
+                .toList();
+
+        // 아래 벌크 쿼리들은 영속성 컨텍스트를 flush/clear한다 — 이후 members 엔티티는 detached라 쓰지 않는다.
+        voteRepository.deleteByMemberIds(ids);
+        authSessionRepository.deleteByMemberIds(ids);
+        auditLogRepository.detachActor(ids);
+        memberRepository.deleteByIds(ids);
+        targets.forEach(target -> auditLogRepository.save(AuditLog.of(null, "MEMBER_DELETED", target)));
+        return new BulkActionResult(ids.size());
+    }
+
+    private void applyUpdate(Long actorId, Member member, Term term, UpdateMemberRequest request) {
+        if (member.getId().equals(actorId)) {
+            if (request.role() == MemberRole.MEMBER) {
+                throw new InvalidAdminActionException("본인의 관리자 권한은 해제할 수 없습니다. 다른 관리자에게 요청하세요");
+            }
+            if (Boolean.FALSE.equals(request.active())) {
+                throw new InvalidAdminActionException("본인 계정은 비활성화할 수 없습니다");
+            }
+        }
+        member.applyAdminUpdate(request.active(), term, request.role(), Boolean.TRUE.equals(request.unlock()));
+        auditLogRepository.save(AuditLog.of(null, "MEMBER_UPDATED", "member:" + member.getStudentId()));
+    }
+
+    private void resetPinToDefault(Member member) {
         String pin = derivePin(member.getStudentId());
         member.resetPin(passwordEncoder.encode(pin));
         auditLogRepository.save(AuditLog.of(null, "MEMBER_PIN_RESET", "member:" + member.getStudentId()));
+    }
+
+    private Term resolveTerm(Long termId) {
+        return termId != null
+                ? termRepository.findById(termId).orElseThrow(() -> new TermNotFoundException(termId))
+                : null;
+    }
+
+    private List<Member> findAll(List<Long> memberIds) {
+        List<Long> distinct = memberIds.stream().distinct().toList();
+        List<Member> members = memberRepository.findAllById(distinct);
+        if (members.size() != distinct.size()) {
+            Long missing = distinct.stream()
+                    .filter(id -> members.stream().noneMatch(m -> m.getId().equals(id)))
+                    .findFirst()
+                    .orElseThrow();
+            throw new MemberNotFoundException(missing);
+        }
+        return members;
     }
 
     private AdminMemberResponse toAdminResponse(Member member) {

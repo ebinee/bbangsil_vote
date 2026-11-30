@@ -59,13 +59,14 @@
 
 ## API (초안)
 
-전부 구현됨(`/auth/register`, `/auth/login`, `/auth/logout`, `/healthz` 제외 — 나머지는 로그인 세션 쿠키 필요, `/admin/**`는 ADMIN 역할도 필요).
+전부 구현됨(`/auth/login`, `/auth/logout`, `/healthz` 제외 — 나머지는 로그인 세션 쿠키 필요, `/admin/**`는 ADMIN 역할도 필요).
 
 ```
-POST   /auth/register                          # 최초 1회 등록: 이름+학번+PIN 설정 (로그인은 안 됨 — 학기 배정 전까지)
 POST   /auth/login                              # 학번+PIN 로그인, 세션 쿠키 발급
 POST   /auth/logout                             # 멱등 — 쿠키 없거나 이미 만료돼도 204
 GET    /auth/me                                 # 내 정보(id/name/studentId/role) — 프론트가 로그인 상태 확인용
+PATCH  /account/name                            # 본인 이름 변경
+PATCH  /account/pin                             # 본인 PIN 변경(현재 PIN 확인, 틀리면 로그인과 같은 5회/10분 잠금에 합산, 성공 시 다른 기기 세션 로그아웃)
 GET    /polls                                   # 발행된(opens_at 도달) 투표 목록 + 항목별 참여자 목록
 POST   /polls/{pollId}/items/{itemId}/vote      # 투표 (몇 번째인지 position 반환, 본인만 — memberId는 세션에서 가져옴)
 DELETE /polls/{pollId}/items/{itemId}/vote      # 본인 투표 취소 (해당 항목만 삭제, 다른 항목엔 영향 없음)
@@ -73,6 +74,9 @@ GET    /admin/members                           # 회원 목록, 잠금/활성/�
 PATCH  /admin/members/{id}                      # 활성화/잠금 해제/역할/학기 배정 변경 — 가입 후 관리자가 이걸로 학기를 배정해야 로그인 가능
 POST   /admin/members/bulk-import               # 이름,학번 CSV 텍스트로 회원 일괄 등록
 POST   /admin/members/{id}/reset-pin            # PIN을 학번 뒷 4자리 기본값으로 재설정 + 잠금 해제
+POST   /admin/members/bulk-update               # 선택한 회원들에 활성/학기/역할/잠금해제를 한 번에 적용(하나라도 실패 시 전체 롤백)
+POST   /admin/members/bulk-reset-pin            # 선택한 회원들 PIN 일괄 재설정
+POST   /admin/members/bulk-delete               # 선택한 회원 삭제 — 그 회원의 투표/세션도 삭제, 감사로그는 남기고 작성자 연결만 끊음
 GET    /admin/terms                             # 학기 목록
 POST   /admin/terms                             # 학기 생성
 GET    /admin/polls                             # 전체 투표 목록(미발행 포함)
@@ -86,7 +90,7 @@ GET    /healthz
 
 ### 회원 일괄 등록 (`POST /admin/members/bulk-import`)
 
-학기 중간에 관리자가 학생들을 수동으로 한꺼번에 등록할 때 쓴다. 회원가입 절차(`/auth/register`)를 거치지 않고 관리자가 직접 계정을 만들어 준다.
+학기 중간에 관리자가 학생들을 수동으로 한꺼번에 등록할 때 쓴다. 회원가입 API는 없다 — 회원은 전부 관리자가 이걸로 직접 만든다.
 
 - 요청: `{ "csv": "이름,학번\n...", "hasHeader": true, "termId": 1 }` — 엑셀에서 CSV로 내보낸 텍스트를 그대로 붙여넣으면 된다. 한 줄에 `이름,학번`. 전화번호 같은 개인정보는 받지 않는다.
 - **PIN 기본값**: 학번 뒷 4자리를 PIN으로 사용한다(숫자만 추출 후 뒤에서 4자리). 관리자는 이 규칙만 공지하면 되고, 서버는 생성된 PIN 평문을 응답에 담지 않는다(바로 bcrypt 해시로 저장).
@@ -98,13 +102,17 @@ GET    /healthz
 - 세션은 `HandlerInterceptor`(`SessionInterceptor`) 하나로 처리한다. Spring Security 전체 스타터는 안 씀 — "로그인 필요" / "관리자 전용" 두 단계뿐이고 `/admin/**` prefix로 이미 구분돼 있어서 인터셉터 하나로 충분하다고 판단.
   인터셉터는 매 요청마다 `member.canLogIn(now)`을 다시 확인한다 — 관리자가 비활성화하거나 학기가 끝나면 **이미 로그인된 세션도 다음 요청부터 즉시 막힌다**(로그아웃/재로그인 없이).
 - 세션 쿠키는 매 요청마다 갱신하지 않는다. `app.session.slide-threshold-hours`(기본 24시간)보다 조용했을 때만 DB write + `Set-Cookie`를 다시 보낸다 — 투표 중 3초 폴링으로 매번 쓰기를 하면 낭비가 커서 스로틀링함.
-- `/auth/register`, `/auth/login`, `/auth/logout`, `/healthz`, `/error`는 인터셉터 제외 대상이다. **`/error`를 빼먹으면 Spring Boot가 404/405를 내부적으로 `/error`로 포워드할 때 인터셉터가 그걸 다시 가로채서 전부 401로 덮어써 버린다** — 실제로 겪은 회귀라 `SessionInterceptorTest`에 회귀 테스트로 남겨둠. 같은 이유로 정적 리소스 핸들러도 꺼뒀다(`spring.web.resources.add-mappings: false` — 순수 JSON API라 정적 파일을 서빙할 일이 없고, 꺼두지 않으면 `/**`에 걸린 인터셉터가 존재하지 않는 경로에도 붙어서 404 대신 401을 내보낸다).
+- `/auth/login`, `/auth/logout`, `/healthz`, `/error`는 인터셉터 제외 대상이다. **`/error`를 빼먹으면 Spring Boot가 404/405를 내부적으로 `/error`로 포워드할 때 인터셉터가 그걸 다시 가로채서 전부 401로 덮어써 버린다** — 실제로 겪은 회귀라 `SessionInterceptorTest`에 회귀 테스트로 남겨둠. 같은 이유로 정적 리소스 핸들러도 꺼뒀다(`spring.web.resources.add-mappings: false` — 순수 JSON API라 정적 파일을 서빙할 일이 없고, 꺼두지 않으면 `/**`에 걸린 인터셉터가 존재하지 않는 경로에도 붙어서 404 대신 401을 내보낸다).
 - 쿠키 속성(`Secure`/`SameSite`)은 환경변수로 전환한다: `SESSION_CROSS_SITE=false`(기본, 로컬 개발 — `http://localhost`에서는 `Secure` 쿠키를 브라우저가 버리므로 `SameSite=Lax`+non-secure)/`true`(운영, Vercel↔Railway 크로스 도메인 — `SameSite=None; Secure`). CORS 허용 origin은 `FRONTEND_ORIGIN`(기본 `http://localhost:3000`).
-- **최초 관리자 계정은 수동으로 만든다.** `PATCH /admin/members`가 이미 ADMIN만 호출 가능해서 자동화하면 닭과 달걀 문제가 생긴다. `/auth/register`로 가입한 뒤 딱 한 번만 DB에 직접:
-  ```sql
-  UPDATE member SET role = 'ADMIN' WHERE student_id = '...';
+- **최초 관리자 계정은 환경변수로 만든다.** 회원가입 API가 없고 회원 관리 API는 ADMIN 전용이라(닭과 달걀) 첫 관리자만 따로 만든다. 서버 환경변수에 아래를 넣고 한 번 재시작하면 된다(`AdminBootstrapRunner`):
   ```
-  이후로는 `PATCH /admin/members/{id}`로 추가 관리자 지정이 가능하다.
+  BOOTSTRAP_ADMIN_NAME=홍길동
+  BOOTSTRAP_ADMIN_STUDENT_ID=2023123456
+  BOOTSTRAP_ADMIN_PIN=1234
+  ```
+  DB에 ADMIN이 **한 명도 없을 때만** 동작한다(이미 있으면 아무것도 안 함 — 변수를 남겨둬도 기존 계정을 덮어쓰지 않음). 같은 학번 회원이 이미 있으면 그 회원을 관리자로 올리고 PIN은 바꾸지 않는다. 오늘 날짜가 포함된 학기가 있으면 자동 배정하고, 없으면 로그에 경고를 남긴다(학기를 만든 뒤 `member.term_id`를 지정해야 로그인 가능). 만든 뒤에는 변수를 지우고, 추가 관리자는 관리자 화면에서 지정한다.
+- 관리자는 **본인**의 관리자 해제·비활성화·삭제를 할 수 없다(`InvalidAdminActionException`) — 마지막 관리자가 실수로 스스로를 잠그는 사고 방지.
+- 로그인 실패 카운트/잠금은 예외를 던진 뒤에도 커밋돼야 해서 `AuthService.login`은 `noRollbackFor`를 쓴다. 이게 없으면 예외와 함께 롤백돼서 5회 잠금이 운영에서 안 걸린다(`LoginLockoutPersistenceTest` — 테스트 트랜잭션 없이 검증).
 - `UpdateMemberRequest.termId`는 "학기 배정"만 가능하고 "배정 해제(null로 되돌리기)"는 못 한다(PATCH의 null-vs-필드없음 구분 불가 문제 — `UpdatePollRequest`도 같은 한계). 학기를 끝내고 싶으면 그 학기의 `end_date`가 지나게 두거나 `active=false`로 비활성화한다.
 
 ## 개발 단계
@@ -248,10 +256,9 @@ npm run dev   # http://localhost:3000
 - 시크릿은 코드에 넣지 않고 환경변수로만 다룬다.
 - PIN은 BCrypt 해시로만 저장한다. 평문 PIN을 로그/응답에 남기지 않는다.
 - 세션 쿠키 속성(`Secure`/`SameSite`)은 `SESSION_CROSS_SITE` 환경변수로 전환한다(로컬=false=Lax/non-secure, 운영=true=None/Secure — Vercel↔Railway 크로스 도메인). 하드코딩하지 않는다. 만료·슬라이딩 갱신 로직은 `SessionService`/`SessionCookieFactory`에 둔다.
-- 회원가입(`POST /auth/register`)은 이름+학번+PIN만 받는다. 학기 선택 등 추가 입력을 넣지 않는다 — 학기 배정은 가입 후 관리자가 `PATCH /admin/members/{id}`로만 한다.
+- 회원가입 API는 없다. 회원은 관리자가 CSV 일괄 등록으로만 만들고, 첫 관리자만 `BOOTSTRAP_ADMIN_*` 환경변수로 만든다.
 - 로그인 허용 조건은 `member.is_active AND member.term_id IS NOT NULL AND now in [term.start_date, term.end_date]`를 모두 확인한다(`Member.canLogIn`). **로그인 시점뿐 아니라 매 요청마다**(`SessionInterceptor`) 다시 확인해서, 관리자가 비활성화하거나 학기가 끝나면 이미 로그인된 세션도 바로 끊긴다.
 - `SessionInterceptor`처럼 `/**`에 전역으로 거는 인터셉터를 추가/수정할 때는 `/error`를 반드시 exclude 패턴에 포함한다. 빠뜨리면 Spring Boot의 내부 404/405 → `/error` 포워드까지 가로채서 전부 401로 바뀐다(`SessionInterceptorTest`에 회귀 테스트 있음). `spring.web.resources.add-mappings: false`도 같은 이유로 유지한다(정적 리소스 핸들러가 `/**`를 먹어서 존재하지 않는 경로가 404 대신 401이 됨).
-- 최초 관리자 계정은 `/auth/register` 가입 후 `UPDATE member SET role='ADMIN' WHERE student_id=...`로 수동 생성한다(자동화 안 함 — PATCH가 이미 ADMIN 전용이라 자동화하면 닭과 달걀 문제).
 - 모노레포 구조다. 백엔드 작업은 전부 `backend/` 안에서, 그래들 명령도 `backend/`로 이동한 뒤 실행한다.
 
 ## 명령어 (backend/ 디렉토리에서 실행)
@@ -317,8 +324,8 @@ API로 대신할 수 없음).
    3. 배포 후 Vercel이 주는 프로덕션 도메인을 기록.
 3. **Railway로 돌아가서 FRONTEND_ORIGIN 갱신**
    - 2번에서 받은 Vercel 도메인(`https://...`)을 Railway 백엔드 서비스의 `FRONTEND_ORIGIN`에 설정하고 재배포.
-4. **최초 관리자 생성** — README 상단 "최초 관리자 계정은 수동으로" 참고(Railway MySQL에 직접 접속해 `UPDATE member SET role='ADMIN' ...`).
-5. **배포 확인** — Vercel 도메인으로 접속 → 가입 → (Railway MySQL에서 학기 배정) → 로그인 → 투표까지 한 번 실제로 해본다.
+4. **최초 관리자 생성** — 학기를 하나 만든 뒤(Railway MySQL에서 `INSERT INTO term ...`) 백엔드 서비스에 `BOOTSTRAP_ADMIN_NAME`/`BOOTSTRAP_ADMIN_STUDENT_ID`/`BOOTSTRAP_ADMIN_PIN`을 넣고 재배포한다. 로그에 "최초 관리자 생성 완료"가 뜨면 세 변수를 지운다(README 상단 "최초 관리자 계정은 환경변수로" 참고). 이미 관리자가 있는 운영 DB에서는 필요 없다.
+5. **배포 확인** — Vercel 도메인으로 접속 → 관리자 로그인 → 회원 CSV 등록 → 투표 생성 → 회원 계정으로 투표까지 한 번 실제로 해본다.
 
 ## 라이선스
 

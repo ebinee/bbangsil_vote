@@ -1,10 +1,14 @@
 package com.bbangsil.clubsignup.web;
 
 import com.bbangsil.clubsignup.dto.AdminMemberResponse;
+import com.bbangsil.clubsignup.dto.BulkActionResult;
+import com.bbangsil.clubsignup.dto.BulkMemberIdsRequest;
 import com.bbangsil.clubsignup.dto.BulkMemberImportRequest;
+import com.bbangsil.clubsignup.dto.BulkMemberUpdateRequest;
 import com.bbangsil.clubsignup.dto.MemberImportResult;
 import com.bbangsil.clubsignup.dto.UpdateMemberRequest;
 import com.bbangsil.clubsignup.service.MemberService;
+import com.bbangsil.clubsignup.service.SessionService.SessionPrincipal;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,14 +36,36 @@ public class AdminMemberController {
     }
 
     @PatchMapping("/{id}")
-    public AdminMemberResponse updateMember(@PathVariable Long id, @RequestBody UpdateMemberRequest request) {
-        return memberService.updateMember(id, request);
+    public AdminMemberResponse updateMember(
+            @RequestAttribute(SessionInterceptor.PRINCIPAL_ATTRIBUTE) SessionPrincipal principal,
+            @PathVariable Long id,
+            @RequestBody UpdateMemberRequest request) {
+        return memberService.updateMember(principal.memberId(), id, request);
     }
 
     @PostMapping("/{id}/reset-pin")
     public ResponseEntity<Void> resetPin(@PathVariable Long id) {
         memberService.resetPin(id);
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
+    }
+
+    @PostMapping("/bulk-update")
+    public BulkActionResult bulkUpdate(
+            @RequestAttribute(SessionInterceptor.PRINCIPAL_ATTRIBUTE) SessionPrincipal principal,
+            @Valid @RequestBody BulkMemberUpdateRequest request) {
+        return memberService.bulkUpdate(principal.memberId(), request);
+    }
+
+    @PostMapping("/bulk-reset-pin")
+    public BulkActionResult bulkResetPin(@Valid @RequestBody BulkMemberIdsRequest request) {
+        return memberService.bulkResetPin(request.memberIds());
+    }
+
+    @PostMapping("/bulk-delete")
+    public BulkActionResult bulkDelete(
+            @RequestAttribute(SessionInterceptor.PRINCIPAL_ATTRIBUTE) SessionPrincipal principal,
+            @Valid @RequestBody BulkMemberIdsRequest request) {
+        return memberService.bulkDelete(principal.memberId(), request.memberIds());
     }
 
     @PostMapping("/bulk-import")
