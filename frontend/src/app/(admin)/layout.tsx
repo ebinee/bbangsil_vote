@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { AppShell } from "@/components/AppShell";
+import { AdminTutorial } from "@/components/tutorial/AdminTutorial";
 
 const NAV_ITEMS = [
   { href: "/admin/polls", label: "투표 관리" },
@@ -33,7 +34,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <AppShell>
-      <nav className="flex gap-1 border-b border-line bg-paper px-4">
+      <nav className="flex items-center gap-1 border-b border-line bg-paper px-4">
         {NAV_ITEMS.map((item) => (
           <Link
             key={item.href}
@@ -47,6 +48,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             {item.label}
           </Link>
         ))}
+        <div className="ml-auto py-1">
+          <AdminTutorial />
+        </div>
       </nav>
       {children}
     </AppShell>

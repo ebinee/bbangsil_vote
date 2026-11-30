@@ -37,3 +37,63 @@ select,
 textarea {
   font-size: 16px;
 }
+
+/* 튜토리얼(연습 모드) 애니메이션 */
+@keyframes tutorial-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(138 58 40 / 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgb(138 58 40 / 0);
+  }
+}
+@keyframes tutorial-pop {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes tutorial-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  20%,
+  60% {
+    translate: -6px 0;
+  }
+  40%,
+  80% {
+    translate: 6px 0;
+  }
+}
+@keyframes tutorial-flash {
+  from {
+    background-color: rgb(138 58 40 / 0.25);
+  }
+}
+.tutorial-pulse {
+  animation: tutorial-pulse 1.6s ease-in-out infinite;
+}
+.tutorial-pop {
+  animation: tutorial-pop 0.25s ease-out;
+}
+.tutorial-shake {
+  animation: tutorial-shake 0.4s ease-in-out;
+}
+.tutorial-flash {
+  animation: tutorial-flash 1s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-pulse,
+  .tutorial-pop,
+  .tutorial-shake,
+  .tutorial-flash {
+    animation: none;
+  }
+}
