@@ -59,22 +59,26 @@
 
 ## API (초안)
 
+전부 구현됨(`/auth/register`, `/auth/login`, `/auth/logout`, `/healthz` 제외 — 나머지는 로그인 세션 쿠키 필요, `/admin/**`는 ADMIN 역할도 필요).
+
 ```
-POST   /auth/register                          # 최초 1회 등록: 이름+학번+PIN 설정
+POST   /auth/register                          # 최초 1회 등록: 이름+학번+PIN 설정 (로그인은 안 됨 — 학기 배정 전까지)
 POST   /auth/login                              # 학번+PIN 로그인, 세션 쿠키 발급
-POST   /auth/logout
+POST   /auth/logout                             # 멱등 — 쿠키 없거나 이미 만료돼도 204
+GET    /auth/me                                 # 내 정보(id/name/studentId/role) — 프론트가 로그인 상태 확인용
 GET    /polls                                   # 발행된(opens_at 도달) 투표 목록 + 항목별 참여자 목록
-POST   /polls/{pollId}/items/{itemId}/vote      # 투표 (몇 번째인지 position 반환)
+POST   /polls/{pollId}/items/{itemId}/vote      # 투표 (몇 번째인지 position 반환, 본인만 — memberId는 세션에서 가져옴)
 DELETE /polls/{pollId}/items/{itemId}/vote      # 본인 투표 취소 (해당 항목만 삭제, 다른 항목엔 영향 없음)
-GET    /admin/members                           # 회원 목록, 잠금 상태 확인
+GET    /admin/members                           # 회원 목록, 잠금/활성/학기 상태 확인
 PATCH  /admin/members/{id}                      # 활성화/잠금 해제/역할/학기 배정 변경 — 가입 후 관리자가 이걸로 학기를 배정해야 로그인 가능
-POST   /admin/members/bulk-import               # 이름,학번 CSV 텍스트로 회원 일괄 등록(구현됨, 아래 설명 참고)
-POST   /admin/members/{id}/reset-pin            # PIN 재설정(임시 PIN 발급)
+POST   /admin/members/bulk-import               # 이름,학번 CSV 텍스트로 회원 일괄 등록
+POST   /admin/members/{id}/reset-pin            # PIN을 학번 뒷 4자리 기본값으로 재설정 + 잠금 해제
+GET    /admin/terms                             # 학기 목록
 POST   /admin/terms                             # 학기 생성
 GET    /admin/polls                             # 전체 투표 목록(미발행 포함)
 POST   /admin/polls                             # 투표 생성(항목, 익명/복수선택, 예약발행 시각 등)
 PATCH  /admin/polls/{id}                        # 제목/시각/상태(취소) 수정
-POST   /admin/polls/{pollId}/items/{itemId}/votes  # 수동 추가
+POST   /admin/polls/{pollId}/items/{itemId}/votes  # 수동 추가 (관리자가 타인 대신 추가 — memberId 명시)
 DELETE /admin/votes/{id}                        # 수동 취소
 GET    /healthz
 ```
@@ -88,11 +92,25 @@ GET    /healthz
 - 이미 등록된 학번은 해당 줄만 건너뛰고(스킵) 나머지는 계속 등록한다. 응답에 줄 번호별 성공/건너뜀 결과가 담긴다.
 - 학기(`termId`)는 요청 1건 전체에 공통으로 적용된다(업로드 1번 = 한 학기 배정). 학생마다 다른 학기를 섞어 넣고 싶으면 CSV를 학기별로 나눠서 여러 번 업로드한다.
 
+### 로그인/세션 (2단계)
+
+- 세션은 `HandlerInterceptor`(`SessionInterceptor`) 하나로 처리한다. Spring Security 전체 스타터는 안 씀 — "로그인 필요" / "관리자 전용" 두 단계뿐이고 `/admin/**` prefix로 이미 구분돼 있어서 인터셉터 하나로 충분하다고 판단.
+  인터셉터는 매 요청마다 `member.canLogIn(now)`을 다시 확인한다 — 관리자가 비활성화하거나 학기가 끝나면 **이미 로그인된 세션도 다음 요청부터 즉시 막힌다**(로그아웃/재로그인 없이).
+- 세션 쿠키는 매 요청마다 갱신하지 않는다. `app.session.slide-threshold-hours`(기본 24시간)보다 조용했을 때만 DB write + `Set-Cookie`를 다시 보낸다 — 투표 중 3초 폴링으로 매번 쓰기를 하면 낭비가 커서 스로틀링함.
+- `/auth/register`, `/auth/login`, `/auth/logout`, `/healthz`, `/error`는 인터셉터 제외 대상이다. **`/error`를 빼먹으면 Spring Boot가 404/405를 내부적으로 `/error`로 포워드할 때 인터셉터가 그걸 다시 가로채서 전부 401로 덮어써 버린다** — 실제로 겪은 회귀라 `SessionInterceptorTest`에 회귀 테스트로 남겨둠. 같은 이유로 정적 리소스 핸들러도 꺼뒀다(`spring.web.resources.add-mappings: false` — 순수 JSON API라 정적 파일을 서빙할 일이 없고, 꺼두지 않으면 `/**`에 걸린 인터셉터가 존재하지 않는 경로에도 붙어서 404 대신 401을 내보낸다).
+- 쿠키 속성(`Secure`/`SameSite`)은 환경변수로 전환한다: `SESSION_CROSS_SITE=false`(기본, 로컬 개발 — `http://localhost`에서는 `Secure` 쿠키를 브라우저가 버리므로 `SameSite=Lax`+non-secure)/`true`(운영, Vercel↔Railway 크로스 도메인 — `SameSite=None; Secure`). CORS 허용 origin은 `FRONTEND_ORIGIN`(기본 `http://localhost:3000`).
+- **최초 관리자 계정은 수동으로 만든다.** `PATCH /admin/members`가 이미 ADMIN만 호출 가능해서 자동화하면 닭과 달걀 문제가 생긴다. `/auth/register`로 가입한 뒤 딱 한 번만 DB에 직접:
+  ```sql
+  UPDATE member SET role = 'ADMIN' WHERE student_id = '...';
+  ```
+  이후로는 `PATCH /admin/members/{id}`로 추가 관리자 지정이 가능하다.
+- `UpdateMemberRequest.termId`는 "학기 배정"만 가능하고 "배정 해제(null로 되돌리기)"는 못 한다(PATCH의 null-vs-필드없음 구분 불가 문제 — `UpdatePollRequest`도 같은 한계). 학기를 끝내고 싶으면 그 학기의 `end_date`가 지나게 두거나 `active=false`로 비활성화한다.
+
 ## 개발 단계
 
 - [x] **1단계** 프로젝트 구조, DB 스키마(Flyway), 투표/취소 API(`PollService`/`VoteService`), **동시 투표 동시성 테스트** — 완료. `GET /polls`, `POST|DELETE /polls/{pollId}/items/{itemId}/vote`, `/admin/polls`, `/admin/votes/{id}` 구현 및 테스트 통과. 정원 모드는 선착순+복수선택 투표에는 불필요하다고 판단해 제거(`V2__remove_capacity_mode.sql`) — 모든 투표는 즉시 확정, 취소는 해당 항목 행만 삭제하고 재투표 가능.
-- [ ] **2단계** 로그인(이름+학번+4자리 PIN), 쿠키 기반 세션 발급·유지(90일 슬라이딩), PIN 시도 제한(5회/10분 잠금), **학기 기반 로그인 제한**, 관리자 페이지 기초(회원 목록/잠금 해제/PIN 재설정/학기 관리). `POST /admin/members/bulk-import`(CSV 일괄 등록, `MemberService`)는 먼저 구현 완료 — 로그인/세션은 아직.
-- [ ] **3단계** 프론트(투표 목록, 투표/취소, 갱신), PWA — 로그인 화면은 이름/학번/PIN 입력 한 화면으로
+- [x] **2단계** 로그인(이름+학번+4자리 PIN), 쿠키 기반 세션 발급·유지(90일, 24시간 스로틀 슬라이딩), PIN 시도 제한(5회/10분 잠금), **학기 기반 로그인 제한**(매 요청 재확인), 관리자 API(회원 목록/활성화/잠금 해제/PIN 재설정/역할·학기 배정, 학기 생성) — 완료. 관리자 페이지 "화면"(프론트)은 3~4단계.
+- [x] **3단계** 프론트(Next.js 16, App Router, TypeScript, Tailwind) — 로그인/가입 한 화면(`(auth)/login`), 투표 목록/투표/취소(3초 폴링, `(protected)/`), PWA(매니페스트+아이콘+설치용 no-op 서비스워커) — 완료. 관리자 화면은 4단계.
 - [ ] **4단계** 운영진 기능 확장(투표 생성 UI, 수동 투표/취소 UI, 감사로그 조회)
 - [ ] **5단계** 배포: 프론트 Vercel, 백엔드+DB Railway, GitHub Actions(테스트 게이트), 백업(Railway MySQL 스냅샷 + 별도 `mysqldump` 보관)
 
@@ -109,24 +127,48 @@ GET    /healthz
 │   │   ├── main/
 │   │   │   ├── java/com/bbangsil/clubsignup/
 │   │   │   │   ├── ClubSignupApplication.java
-│   │   │   │   ├── domain/          # 엔티티 + 리포지토리 (term, member, poll, pollitem, vote, audit)
-│   │   │   │   ├── service/         # PollService, VoteService, MemberService — 트랜잭션 경계
-│   │   │   │   ├── web/             # REST 컨트롤러
+│   │   │   │   ├── domain/          # 엔티티 + 리포지토리 (term, member, authsession, poll, pollitem, vote, audit)
+│   │   │   │   ├── service/         # PollService, VoteService, MemberService, TermService, AuthService, SessionService 등 — 트랜잭션 경계
+│   │   │   │   ├── web/             # REST 컨트롤러 + SessionInterceptor
 │   │   │   │   ├── dto/             # 요청/응답 record
 │   │   │   │   ├── exception/       # 예외 + 전역 핸들러
-│   │   │   │   └── config/          # Clock, PasswordEncoder 등 설정
+│   │   │   │   └── config/          # Clock, PasswordEncoder, SessionProperties, WebConfig(CORS+인터셉터 등록) 설정
 │   │   │   └── resources/
 │   │   │       ├── application.yml
 │   │   │       └── db/migration/    # Flyway (V1__init.sql, V2__remove_capacity_mode.sql ...)
 │   │   └── test/java/com/bbangsil/clubsignup/
 │   │       ├── vote/                # 투표/취소/재투표/항목 간 독립성 테스트
 │   │       ├── concurrency/         # 동시 투표 테스트 (중복 방지 — 핵심)
-│   │       └── member/              # 회원 일괄 등록 테스트
+│   │       ├── member/              # 회원 일괄 등록 테스트
+│   │       └── auth/                # 로그인/세션/PIN 잠금/인터셉터 테스트
 │   └── scripts/init-db.sql  # 로컬 MySQL 스키마/계정 생성 1회용 스크립트
-├── frontend/                 # Vercel이 이 디렉토리를 보고 빌드 (3단계에서 생성)
+├── frontend/                 # Vercel이 이 디렉토리를 보고 빌드
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── layout.tsx           # SWRProvider, 서비스워커 등록, PWA 메타데이터
+│   │   │   ├── manifest.ts          # PWA 매니페스트(Next 메타데이터 컨벤션)
+│   │   │   ├── icon.tsx / apple-icon.tsx / icon-192, icon-512  # 전부 코드로 생성(next/og), 실제 로고 생기면 교체
+│   │   │   ├── (auth)/login/        # 로그인/가입 토글 화면
+│   │   │   └── (protected)/         # useAuth() 게이트 + 투표 목록("/")
+│   │   ├── components/              # AppShell, AuthForm, PollCard, PollItemRow, VoterList, SWRProvider
+│   │   ├── lib/                     # api.ts(fetch 래퍼), types.ts(백엔드 record와 1:1)
+│   │   └── hooks/useAuth.ts
+│   └── public/sw.js                 # 캐싱 없는 no-op 서비스워커(설치 가능성만 충족)
 ├── CLAUDE.md
 └── README.md
 ```
+
+### 프론트 아키텍처 메모
+- **인증이 필요한 화면은 전부 클라이언트 컴포넌트에서 직접 fetch한다.** 세션 쿠키가 Railway
+  도메인 전용이라 Vercel의 서버 컴포넌트/미들웨어는 애초에 그 쿠키를 볼 수 없다(크로스 도메인이라
+  브라우저만 들고 있음) — 그래서 라우트 보호도 미들웨어가 아니라 `(protected)/layout.tsx`에서
+  `useAuth()`로 처리한다. `next.config.ts`의 `experimental.instantInsights.validationLevel: "manual-warning"`도
+  같은 이유 — 이 앱은 거의 모든 라우트가 Cache Components의 "instant navigation" 대상이 될 수
+  없어서, 명시적으로 opt-in한 세그먼트만 검증하도록 기본값을 바꿔뒀다.
+- **로그인 상태 공유는 SWR 캐시 자체를 스토어로 쓴다.** 별도 Context 없이 `useAuth()`(`useSWR('/auth/me', ...)`)를
+  아무 데서나 불러도 같은 캐시를 본다.
+- 로컬 개발 시 `.env.local`에 `NEXT_PUBLIC_API_BASE_URL`(기본 `http://localhost:8080`) 필요 —
+  `.env.local.example` 참고.
 
 ## 로컬 실행
 
@@ -135,11 +177,18 @@ GET    /healthz
 mysql -u root -p < backend/scripts/init-db.sql
 
 # 2. 애플리케이션 실행 (backend/ 디렉토리에서, MySQL 접속 정보는 환경변수로 주입)
+# FRONTEND_ORIGIN/SESSION_CROSS_SITE는 생략하면 로컬 개발 기본값(localhost:3000, non-secure 쿠키) 사용
 cd backend
 DB_USERNAME=club_signup_app DB_PASSWORD=club_signup_local_dev ./gradlew bootRun
 
 # 3. 테스트 (로컬 MySQL의 club_signup_test 스키마 사용)
 DB_USERNAME=club_signup_app DB_PASSWORD=club_signup_local_dev ./gradlew test
+
+# 4. 프론트 (별도 터미널, frontend/ 디렉토리에서)
+cd frontend
+cp .env.local.example .env.local   # 최초 1회
+npm install
+npm run dev   # http://localhost:3000
 ```
 
 ## 반드시 지킬 테스트
@@ -150,9 +199,14 @@ DB_USERNAME=club_signup_app DB_PASSWORD=club_signup_local_dev ./gradlew test
 - [x] 한 항목을 취소해도 다른 항목에 투표한 순서/시각은 바뀌지 않는다(`cancel_doesNotShiftOtherItemsOrder`)
 - [x] 취소 후 같은 항목에 재투표하면 새 투표로 줄 맨 뒤에 선다(`cancel_allowsRevote_asNewEntryAtBackOfQueue`)
 - [x] 오픈 전/마감 후 투표 거부
-- [ ] 학기 미배정/만료 시 로그인 차단(스테이지2)
+- [x] 학기 미배정/만료 시 로그인 차단, PIN 맞아도 거부되면 실패 카운터는 리셋(`AuthServiceTest`)
+- [x] 연속 5회 PIN 실패 시 잠금, 잠긴 동안은 PIN 맞아도 거부(`AuthServiceTest`)
+- [x] 로그인 세션 쿠키로 보호된 엔드포인트 접근, 관리자 전용 엔드포인트는 ADMIN만(`SessionInterceptorTest`)
+- [x] 매핑 없는 경로/405는 인터셉터가 가로채지 않고 그대로 404/405(`SessionInterceptorTest` — `/error` 포워드 하이재킹 회귀 테스트)
 - [ ] 부하 테스트(k6/locust): 150명 동시 투표 시 응답 지연 확인
 - [x] 일괄 등록 시 학번 뒷 4자리로 PIN 생성, 중복 학번은 해당 줄만 건너뛰고 나머지는 계속 등록(`MemberServiceTest`)
+- [x] 익명 투표에서 본인 항목만 memberId 노출(표시 이름은 마스킹 유지), 타인에게는 완전 마스킹, 비익명/관리자 조회는 그대로 노출(`PollServiceTest`)
+- [x] 프론트 수동 검증(Playwright로 실제 브라우저 구동, 자동화 테스트는 아직 없음): 로그인→투표 목록, 비익명 투표 투표/취소, **익명 투표에서 2명 계정으로 교차 확인**(본인 항목만 취소 버튼+"(나)" 표시, 상대 계정에서는 "익명N"만 보이고 취소 버튼 없음), 로그아웃→`/login` 리다이렉트, 로그아웃 상태로 `/` 접근 시 리다이렉트, `/manifest.webmanifest` 응답 확인
 
 ---
 
@@ -178,9 +232,11 @@ DB_USERNAME=club_signup_app DB_PASSWORD=club_signup_local_dev ./gradlew test
 - 새 기능에는 JUnit 테스트를 같이 작성한다. 동시성 관련 변경은 concurrency 패키지의 테스트를 반드시 통과해야 한다.
 - 시크릿은 코드에 넣지 않고 환경변수로만 다룬다.
 - PIN은 BCrypt 해시로만 저장한다. 평문 PIN을 로그/응답에 남기지 않는다.
-- 세션 쿠키는 HttpOnly/Secure/SameSite=None으로 설정한다(프론트 Vercel, 백엔드 Railway — 서로 다른 도메인). 만료·슬라이딩 갱신 로직은 config/session 관련 클래스에 둔다.
+- 세션 쿠키 속성(`Secure`/`SameSite`)은 `SESSION_CROSS_SITE` 환경변수로 전환한다(로컬=false=Lax/non-secure, 운영=true=None/Secure — Vercel↔Railway 크로스 도메인). 하드코딩하지 않는다. 만료·슬라이딩 갱신 로직은 `SessionService`/`SessionCookieFactory`에 둔다.
 - 회원가입(`POST /auth/register`)은 이름+학번+PIN만 받는다. 학기 선택 등 추가 입력을 넣지 않는다 — 학기 배정은 가입 후 관리자가 `PATCH /admin/members/{id}`로만 한다.
-- 로그인 허용 조건은 `member.is_active AND member.term_id IS NOT NULL AND now in [term.start_date, term.end_date]`를 모두 확인한다.
+- 로그인 허용 조건은 `member.is_active AND member.term_id IS NOT NULL AND now in [term.start_date, term.end_date]`를 모두 확인한다(`Member.canLogIn`). **로그인 시점뿐 아니라 매 요청마다**(`SessionInterceptor`) 다시 확인해서, 관리자가 비활성화하거나 학기가 끝나면 이미 로그인된 세션도 바로 끊긴다.
+- `SessionInterceptor`처럼 `/**`에 전역으로 거는 인터셉터를 추가/수정할 때는 `/error`를 반드시 exclude 패턴에 포함한다. 빠뜨리면 Spring Boot의 내부 404/405 → `/error` 포워드까지 가로채서 전부 401로 바뀐다(`SessionInterceptorTest`에 회귀 테스트 있음). `spring.web.resources.add-mappings: false`도 같은 이유로 유지한다(정적 리소스 핸들러가 `/**`를 먹어서 존재하지 않는 경로가 404 대신 401이 됨).
+- 최초 관리자 계정은 `/auth/register` 가입 후 `UPDATE member SET role='ADMIN' WHERE student_id=...`로 수동 생성한다(자동화 안 함 — PATCH가 이미 ADMIN 전용이라 자동화하면 닭과 달걀 문제).
 - 모노레포 구조다. 백엔드 작업은 전부 `backend/` 안에서, 그래들 명령도 `backend/`로 이동한 뒤 실행한다.
 
 ## 명령어 (backend/ 디렉토리에서 실행)
@@ -203,7 +259,7 @@ DB_USERNAME=club_signup_app DB_PASSWORD=club_signup_local_dev ./gradlew test
 
 ### 요청 예시
 
-- "2단계를 진행하자. 이름+학번+PIN 로그인과 쿠키 세션부터 구현해줘. 학기 미배정/만료 시 로그인 차단도 같이."
+- "3단계를 진행하자. frontend/에 Next.js를 올리고 로그인(이름/학번/PIN 한 화면), 투표 목록/투표/취소부터 붙여줘."
 - "투표 항목에 '마감 10분 전 알림' 같은 걸 추가하고 싶은데 plan 모드로 먼저 설계해줘."
 - "이 PR의 동시성 위험을 리뷰해줘. VoteService의 락 전략 위주로."
 
