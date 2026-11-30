@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -72,5 +73,42 @@ public class Member {
 
     public boolean canLogIn(LocalDateTime now) {
         return active && term != null && term.isValidAt(now.toLocalDate());
+    }
+
+    public boolean isLocked(LocalDateTime now) {
+        return lockedUntil != null && now.isBefore(lockedUntil);
+    }
+
+    public void recordFailedPinAttempt(LocalDateTime now, int threshold, Duration lockDuration) {
+        this.failedPinAttempts++;
+        if (this.failedPinAttempts >= threshold) {
+            this.lockedUntil = now.plus(lockDuration);
+            this.failedPinAttempts = 0;
+        }
+    }
+
+    public void resetFailedAttempts() {
+        this.failedPinAttempts = 0;
+        this.lockedUntil = null;
+    }
+
+    public void applyAdminUpdate(Boolean active, Term term, MemberRole role, boolean unlock) {
+        if (active != null) {
+            this.active = active;
+        }
+        if (term != null) {
+            this.term = term;
+        }
+        if (role != null) {
+            this.role = role;
+        }
+        if (unlock) {
+            resetFailedAttempts();
+        }
+    }
+
+    public void resetPin(String newPinHash) {
+        this.pinHash = newPinHash;
+        resetFailedAttempts();
     }
 }

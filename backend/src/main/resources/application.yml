@@ -1,6 +1,9 @@
 spring:
   application:
     name: club-signup
+  web:
+    resources:
+      add-mappings: false
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/club_signup?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul}
     username: ${DB_USERNAME:club_signup_app}
@@ -15,3 +18,12 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+
+app:
+  cors:
+    frontend-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
+  session:
+    cookie-name: csid
+    ttl-days: 90
+    slide-threshold-hours: 24
+    cross-site: ${SESSION_CROSS_SITE:false}
