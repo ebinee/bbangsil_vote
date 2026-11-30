@@ -15,11 +15,19 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "동아리 투표",
-  description: "동아리용 투표(설문) 시스템",
+  title: "빵실빵실",
+  description: "빵실빵실 투표 시스템",
+  // 카톡 등 링크 미리보기용. 이미지는 app/opengraph-image.png가 자동으로 붙는다.
+  openGraph: {
+    title: "빵실빵실",
+    description: "빵실빵실 투표 시스템",
+    siteName: "빵실빵실",
+    type: "website",
+    locale: "ko_KR",
+  },
   appleWebApp: {
     capable: true,
-    title: "동아리 투표",
+    title: "빵실빵실",
     statusBarStyle: "default",
   },
 };
@@ -28,9 +36,16 @@ export const viewport: Viewport = {
   themeColor: "#8a3a28",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <html lang="ko" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html
+      lang="ko"
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+    >
       <body className="min-h-full flex flex-col bg-cream text-ink">
         <SWRProvider>
           <ServiceWorkerRegister />

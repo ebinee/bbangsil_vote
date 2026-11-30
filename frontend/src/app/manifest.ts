@@ -2,17 +2,17 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "동아리 투표",
-    short_name: "투표",
-    description: "동아리용 투표(설문) 시스템",
+    name: "빵실빵실",
+    short_name: "빵실빵실",
+    description: "빵실빵실 투표 시스템",
     start_url: "/",
     display: "standalone",
-    background_color: "#fafafa",
-    theme_color: "#4338ca",
+    background_color: "#f3e0bf",
+    theme_color: "#8a3a28",
     icons: [
-      { src: "/icon-192", sizes: "192x192", type: "image/png" },
-      { src: "/icon-512", sizes: "512x512", type: "image/png" },
-      { src: "/icon-512", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }
