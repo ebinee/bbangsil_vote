@@ -26,7 +26,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="flex items-center justify-between border-b border-line bg-paper px-4 py-3">
+      {/* 상태바(노치) 영역까지 헤더 색으로 채우고(pt-safe-area), 헤더 자체도 넉넉한 높이(h-16)로 둬서
+          iOS 상단 블러에 내용이 가려지지 않게 한다. 스크롤해도 위에 붙어 있다. */}
+      <header className="sticky top-0 z-40 border-b border-line bg-paper pt-[env(safe-area-inset-top)]">
+        <div className="flex h-16 items-center justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
         <Link
           href="/"
           className="flex items-center gap-2 font-display text-lg text-ink"
@@ -34,17 +37,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Image
             src="/brand/bbangsil_logo.png"
             alt="빵실 로고"
-            width={32}
-            height={32}
+            width={40}
+            height={40}
             priority
           />
         </Link>
-        {/* 세 버튼 모두 같은 높이(h-8)·글자 크기로 맞춰 세로 가운데가 어긋나지 않게 한다 */}
-        <div className="flex items-center gap-2 text-xs text-ink-soft">
+        {/* 세 버튼 모두 같은 높이(h-9)·글자 크기로 맞춰 세로 가운데가 어긋나지 않게 한다 */}
+        <div className="flex items-center gap-2 text-sm text-ink-soft">
           {user?.role === "ADMIN" && (
             <Link
               href="/admin"
-              className="inline-flex h-8 items-center rounded-md border border-accent/30 px-3 leading-none text-accent hover:bg-accent/10"
+              className="inline-flex h-9 items-center rounded-md border border-accent/30 px-3 leading-none text-accent hover:bg-accent/10"
             >
               관리자
             </Link>
@@ -54,7 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               href="/settings"
               title="설정 (이름·PIN 변경)"
               aria-label={`${user.name} 설정`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-ink hover:bg-cream"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-3 text-ink hover:bg-cream"
             >
               <span className="max-w-[6rem] truncate leading-normal">
                 {user.emoji} {user.name}
@@ -69,13 +72,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="inline-flex h-8 items-center rounded-md border border-line px-3 leading-none hover:bg-cream disabled:opacity-50"
+            className="inline-flex h-9 items-center rounded-md border border-line px-3 leading-none hover:bg-cream disabled:opacity-50"
           >
             로그아웃
           </button>
         </div>
+        </div>
       </header>
-      <main className="flex-1 bg-cream">{children}</main>
+      <main className="flex-1 bg-cream pb-[env(safe-area-inset-bottom)]">{children}</main>
     </div>
   );
 }

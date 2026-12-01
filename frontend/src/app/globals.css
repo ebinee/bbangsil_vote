@@ -1,16 +1,9 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: "OmyuPretty";
-  src: url("/fonts/omyu-pretty.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --font-display: "OmyuPretty", "Apple SD Gothic Neo", "Malgun Gothic", var(--font-geist-sans);
+  --font-display: var(--font-omyu), "Apple SD Gothic Neo", "Malgun Gothic", var(--font-geist-sans);
 
   /* 크림 톤 하나로 단조롭게 — 포인트는 같은 브릭 색조의 accent 하나만 */
   --color-cream: #f3e6c7;
@@ -31,11 +24,32 @@ h3 {
 }
 
 /* iOS Safari는 입력창 font-size가 16px 미만이면 포커스 시 자동으로 확대한다.
-   Tailwind text-sm(14px)을 그대로 쓰는 입력창이 많아서 전역으로 막아둔다. */
-input,
-select,
-textarea {
-  font-size: 16px;
+   그 확대는 터치 기기에서만 생기므로 16px 강제도 터치 기기에만 건다.
+   (예전엔 모든 기기에 걸어서 PC에서도 text-xs 입력창·드롭다운 글씨가 쓸데없이 컸다.)
+   placeholder 글자 크기는 확대와 상관없어서 placeholder:text-xs 등으로 따로 줄일 수 있다. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* 드롭다운 화살표 통일. 브라우저 기본 화살표는 패딩을 무시하고 오른쪽 끝에 딱 붙고,
+   글씨가 작은 드롭다운에선 화살표도 같이 작아져서 잘 안 보였다.
+   기본 화살표를 끄고 일정한 크기(14px)의 화살표를 오른쪽 테두리에서 12px 띄워 그린다.
+   (레이어 밖 규칙이라 px-1 같은 유틸리티보다 우선해서, 글자가 화살표에 겹치지 않는다) */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236e5c47' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 14px 14px;
+  padding-right: 2.25rem;
+}
+select:not([multiple]):not([size]):disabled {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b8a98f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 /* 튜토리얼(연습 모드) 애니메이션 */

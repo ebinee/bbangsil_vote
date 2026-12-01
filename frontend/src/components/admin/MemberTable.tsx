@@ -43,12 +43,15 @@ function MemberRow({
   isMe,
   selected,
   onToggle,
+  layout,
 }: {
   member: AdminMemberResponse;
   terms: TermResponse[];
   isMe: boolean;
   selected: boolean;
   onToggle: () => void;
+  /** table: 넓은 화면용 표의 한 행 / card: 모바일용 카드 */
+  layout: "table" | "card";
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,121 +70,165 @@ function MemberRow({
 
   const locked = isLocked(member);
 
+  const checkbox = (
+    <input
+      type="checkbox"
+      checked={selected}
+      onChange={onToggle}
+      aria-label={`${member.name} 선택`}
+      className="h-4 w-4 accent-accent"
+    />
+  );
+
+  const meBadge = isMe && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px] text-accent">나</span>;
+
+  const renameButton = (
+    <button
+      type="button"
+      disabled={busy}
+      title="이름 변경"
+      aria-label={`${member.name} 이름 변경`}
+      onClick={() => {
+        const next = window.prompt(`${member.name}의 새 이름을 입력하세요`, member.name);
+        if (next === null) return;
+        const trimmed = next.trim();
+        if (!trimmed || trimmed === member.name) return;
+        run(() => patchMember(member.id, { name: trimmed }));
+      }}
+      className="ml-1 px-1 text-ink-soft/60 hover:text-accent disabled:opacity-60"
+    >
+      ✎
+    </button>
+  );
+
+  const roleSelect = (
+    <select
+      value={member.role}
+      disabled={busy || isMe}
+      aria-label={`${member.name} 역할`}
+      title={isMe ? "본인의 역할은 바꿀 수 없어요" : undefined}
+      onChange={(e) => {
+        const next = e.target.value as MemberRole;
+        const label = next === "ADMIN" ? "관리자" : "회원";
+        if (!window.confirm(`${member.name}님을 ${label}(으)로 바꿀까요?`)) return;
+        run(() => patchMember(member.id, { role: next }));
+      }}
+      className={`rounded border px-1 py-0.5 text-xs disabled:opacity-60 ${
+        member.role === "ADMIN" ? "border-accent/40 text-accent-dark" : "border-line text-ink-soft"
+      }`}
+    >
+      <option value="MEMBER">회원</option>
+      <option value="ADMIN">관리자</option>
+    </select>
+  );
+
+  const termSelect = (
+    <select
+      value={member.termId ?? ""}
+      disabled={busy}
+      aria-label={`${member.name} 학기`}
+      onChange={(e) => {
+        const termId = Number(e.target.value);
+        if (!termId) return;
+        run(() => patchMember(member.id, { termId }));
+      }}
+      className={`rounded border px-1 py-0.5 text-xs ${member.termId === null ? "border-red-300 text-red-600" : "border-line"}`}
+    >
+      <option value="">(미배정)</option>
+      {terms.map((term) => (
+        <option key={term.id} value={term.id}>
+          {term.name}
+        </option>
+      ))}
+    </select>
+  );
+
+  const activeButton = (
+    <button
+      type="button"
+      disabled={busy || (isMe && member.active)}
+      title={member.active ? "눌러서 비활성화" : "눌러서 활성화"}
+      onClick={() => run(() => patchMember(member.id, { active: !member.active }))}
+      className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs disabled:opacity-60 ${
+        member.active ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"
+      }`}
+    >
+      {member.active ? "활성" : "비활성"}
+    </button>
+  );
+
+  const unlockButton = locked && (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => run(() => patchMember(member.id, { unlock: true }))}
+      className="whitespace-nowrap rounded border border-amber-300 px-2 py-0.5 text-xs text-amber-700 hover:bg-amber-50"
+    >
+      잠김 · 해제
+    </button>
+  );
+
+  const pinButton = (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => {
+        if (!window.confirm(`${member.name}님의 PIN을 학번 뒷 4자리로 재설정할까요?`)) return;
+        run(async () => {
+          await apiFetch<void>(`/admin/members/${member.id}/reset-pin`, { method: "POST" });
+          await mutate("/admin/members");
+        });
+      }}
+      className="whitespace-nowrap rounded border border-line px-2 py-0.5 text-xs text-ink-soft hover:bg-cream"
+    >
+      {layout === "card" ? "PIN 재설정" : "재설정"}
+    </button>
+  );
+
+  if (layout === "card") {
+    // 모바일: 한 회원 = 카드 하나. 가로 스크롤 없이 한 화면에 다 보이게 두 줄로 나눈다.
+    return (
+      <li className={`px-3 py-2.5 ${selected ? "bg-accent/5" : ""}`}>
+        <div className="flex items-center gap-3">
+          {checkbox}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm text-ink">
+              <span className="mr-1">{member.emoji}</span>
+              {member.name}
+              {meBadge}
+              {renameButton}
+              <span className="ml-1.5 text-xs tabular-nums text-ink-soft">{member.studentId}</span>
+            </p>
+          </div>
+          {activeButton}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
+          {roleSelect}
+          {termSelect}
+          {unlockButton}
+          <span className="ml-auto">{pinButton}</span>
+        </div>
+        {error && <p className="mt-1 pl-7 text-xs text-red-600">{error}</p>}
+      </li>
+    );
+  }
+
   return (
     <>
       <tr className={`border-b border-line text-sm ${selected ? "bg-accent/5" : ""}`}>
-        <td className="px-3 py-2">
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={onToggle}
-            aria-label={`${member.name} 선택`}
-            className="h-4 w-4 accent-accent"
-          />
-        </td>
+        <td className="px-3 py-2">{checkbox}</td>
         <td className="whitespace-nowrap px-3 py-2">
           <span className="mr-1">{member.emoji}</span>
           {member.name}
-          {isMe && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px] text-accent">나</span>}
-          <button
-            type="button"
-            disabled={busy}
-            title="이름 변경"
-            aria-label={`${member.name} 이름 변경`}
-            onClick={() => {
-              const next = window.prompt(`${member.name}의 새 이름을 입력하세요`, member.name);
-              if (next === null) return;
-              const trimmed = next.trim();
-              if (!trimmed || trimmed === member.name) return;
-              run(() => patchMember(member.id, { name: trimmed }));
-            }}
-            className="ml-1 text-ink-soft/60 hover:text-accent disabled:opacity-60"
-          >
-            ✎
-          </button>
+          {meBadge}
+          {renameButton}
         </td>
         <td className="px-3 py-2 text-ink-soft">{member.studentId}</td>
-        <td className="px-3 py-2">
-          <select
-            value={member.role}
-            disabled={busy || isMe}
-            title={isMe ? "본인의 역할은 바꿀 수 없어요" : undefined}
-            onChange={(e) => {
-              const next = e.target.value as MemberRole;
-              const label = next === "ADMIN" ? "관리자" : "회원";
-              if (!window.confirm(`${member.name}님을 ${label}(으)로 바꿀까요?`)) return;
-              run(() => patchMember(member.id, { role: next }));
-            }}
-            className={`rounded border px-1 py-0.5 text-xs disabled:opacity-60 ${
-              member.role === "ADMIN" ? "border-accent/40 text-accent-dark" : "border-line text-ink-soft"
-            }`}
-          >
-            <option value="MEMBER">회원</option>
-            <option value="ADMIN">관리자</option>
-          </select>
-        </td>
-        <td className="px-3 py-2">
-          <select
-            value={member.termId ?? ""}
-            disabled={busy}
-            onChange={(e) => {
-              const termId = Number(e.target.value);
-              if (!termId) return;
-              run(() => patchMember(member.id, { termId }));
-            }}
-            className="rounded border border-line px-1 py-0.5 text-xs"
-          >
-            <option value="">(미배정)</option>
-            {terms.map((term) => (
-              <option key={term.id} value={term.id}>
-                {term.name}
-              </option>
-            ))}
-          </select>
-        </td>
-        <td className="px-3 py-2">
-          <button
-            type="button"
-            disabled={busy || (isMe && member.active)}
-            title={member.active ? "눌러서 비활성화" : "눌러서 활성화"}
-            onClick={() => run(() => patchMember(member.id, { active: !member.active }))}
-            className={`rounded-full px-2 py-0.5 text-xs disabled:opacity-60 ${
-              member.active ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"
-            }`}
-          >
-            {member.active ? "활성" : "비활성"}
-          </button>
-        </td>
-        <td className="px-3 py-2">
-          {locked ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => run(() => patchMember(member.id, { unlock: true }))}
-              className="whitespace-nowrap rounded border border-amber-300 px-2 py-0.5 text-xs text-amber-700 hover:bg-amber-50"
-            >
-              잠김 · 해제
-            </button>
-          ) : (
-            <span className="text-xs text-ink-soft">-</span>
-          )}
-        </td>
-        <td className="px-3 py-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              if (!window.confirm(`${member.name}님의 PIN을 학번 뒷 4자리로 재설정할까요?`)) return;
-              run(async () => {
-                await apiFetch<void>(`/admin/members/${member.id}/reset-pin`, { method: "POST" });
-                await mutate("/admin/members");
-              });
-            }}
-            className="whitespace-nowrap rounded border border-line px-2 py-0.5 text-xs text-ink-soft hover:bg-cream"
-          >
-            재설정
-          </button>
-        </td>
+        <td className="px-3 py-2">{roleSelect}</td>
+        <td className="px-3 py-2">{termSelect}</td>
+        <td className="px-3 py-2">{activeButton}</td>
+        <td className="px-3 py-2">{unlockButton || <span className="text-xs text-ink-soft">-</span>}</td>
+        <td className="px-3 py-2">{pinButton}</td>
       </tr>
       {error && (
         <tr>
@@ -248,7 +295,7 @@ function BulkActionBar({
     "whitespace-nowrap rounded-md border border-line bg-paper px-2.5 py-1 text-xs text-ink hover:bg-cream disabled:opacity-50";
 
   return (
-    <div className="sticky top-0 z-20 space-y-2 rounded-xl border border-accent/30 bg-paper p-3 shadow-md">
+    <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-20 space-y-2 rounded-xl border border-accent/30 bg-paper p-3 shadow-md">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-accent">{count}명 선택됨</span>
         {includesMe && <span className="text-xs text-ink-soft">(본인 포함: 관리자 해제·비활성화·삭제는 안 돼요)</span>}
@@ -411,7 +458,7 @@ export function MemberTable({ members, terms }: { members: AdminMemberResponse[]
         />
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-line bg-paper shadow-sm">
+      <div className="hidden overflow-x-auto rounded-xl border border-line bg-paper shadow-sm md:block">
         <table className="w-full text-left">
           <thead className="bg-cream text-xs text-ink-soft">
             <tr>
@@ -458,10 +505,35 @@ export function MemberTable({ members, terms }: { members: AdminMemberResponse[]
                 isMe={member.id === user?.id}
                 selected={selectedIds.has(member.id)}
                 onToggle={() => toggle(member.id)}
+                layout="table"
               />
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* 모바일: 카드 목록(가로 스크롤 없음). 항목 설명은 표 머리글 대신 아래 한 줄로. */}
+      <div className="md:hidden">
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-paper shadow-sm">
+          {members.map((member) => (
+            <MemberRow
+              key={member.id}
+              member={member}
+              terms={terms}
+              isMe={member.id === user?.id}
+              selected={selectedIds.has(member.id)}
+              onToggle={() => toggle(member.id)}
+              layout="card"
+            />
+          ))}
+        </ul>
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-soft">
+          <span>역할<HelpTip text={TIPS.role} align="left" /></span>
+          <span>학기<HelpTip text={TIPS.term} align="left" /></span>
+          <span>활성<HelpTip text={TIPS.active} /></span>
+          <span>잠금<HelpTip text={TIPS.lock} /></span>
+          <span>PIN<HelpTip text={TIPS.pin} align="right" /></span>
+        </p>
       </div>
     </div>
   );

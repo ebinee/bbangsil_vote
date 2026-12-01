@@ -115,8 +115,29 @@ export function CreatePollForm() {
             .filter((item) => item.itemDate.length > 0)
             .map((item) => ({ label: item.label, itemDate: item.itemDate }));
 
-    if (title.trim().length === 0 || cleanItems.length < 2 || !opensAt || !closesAt) {
-      setError("제목, 발행/마감 시각을 입력하고 항목을 2개 이상 입력하세요");
+    // 뭐가 빠졌는지 정확히 알려준다(예전엔 "제목, 발행/마감 시각…" 한 문장이라 어디가 문제인지 몰랐다)
+    const problems: string[] = [];
+    if (title.trim().length === 0) problems.push("제목을 입력해 주세요.");
+    if (!opensAt) problems.push("발행 시각을 정해 주세요.");
+    if (!closesAt) problems.push("마감 시각을 정해 주세요.");
+    if (opensAt && closesAt && new Date(closesAt) <= new Date(opensAt)) {
+      problems.push("마감 시각은 발행 시각보다 뒤여야 해요.");
+    }
+    const itemWord = itemMode === "text" ? "항목 이름" : "날짜";
+    if (cleanItems.length < 2) {
+      problems.push(
+        cleanItems.length === 0
+          ? `${itemWord}을(를) 2개 이상 입력해 주세요. (지금 0개)`
+          : `${itemWord}이(가) 1개뿐이에요. 하나 더 입력해 주세요.`,
+      );
+    }
+    const keys = cleanItems.map((item) => (itemMode === "text" ? item.label : item.itemDate));
+    const duplicated = keys.filter((key, i) => keys.indexOf(key) !== i);
+    if (duplicated.length > 0) {
+      problems.push(`같은 ${itemWord}이(가) 두 번 들어가 있어요: ${[...new Set(duplicated)].join(", ")}`);
+    }
+    if (problems.length > 0) {
+      setError(problems.join("\n"));
       return;
     }
 
@@ -166,7 +187,8 @@ export function CreatePollForm() {
         </label>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      {/* 모바일에선 발행/마감 시각을 한 줄씩(두 행), 넓은 화면에선 나란히 */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="mb-1 block text-sm font-medium text-ink-soft">발행 시각</label>
           <input
@@ -174,7 +196,7 @@ export function CreatePollForm() {
             value={opensAt}
             onChange={(e) => handleOpensAtChange(e.target.value)}
             onClick={(e) => e.currentTarget.showPicker?.()}
-            className="w-full rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
+            className="block w-full min-w-0 appearance-none rounded-md bg-paper text-left border border-line px-3 py-2 focus:border-accent focus:outline-none"
           />
         </div>
         <div>
@@ -184,7 +206,7 @@ export function CreatePollForm() {
             value={closesAt}
             onChange={(e) => handleClosesAtChange(e.target.value)}
             onClick={(e) => e.currentTarget.showPicker?.()}
-            className="w-full rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
+            className="block w-full min-w-0 appearance-none rounded-md bg-paper text-left border border-line px-3 py-2 focus:border-accent focus:outline-none"
           />
         </div>
       </div>
@@ -249,7 +271,13 @@ export function CreatePollForm() {
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <ul role="alert" className="space-y-0.5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error.split("\n").map((line) => (
+            <li key={line}>· {line}</li>
+          ))}
+        </ul>
+      )}
 
       <button
         type="submit"

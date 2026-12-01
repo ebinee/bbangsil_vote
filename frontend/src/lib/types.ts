@@ -39,12 +39,21 @@ export interface MeResponse {
   studentId: string;
   role: MemberRole;
   emoji: string;
+  /** 초기 PIN(학번 뒷자리)으로 로그인한 상태. PIN을 바꾸기 전까지 서버가 다른 API를 막는다. */
+  mustChangePin: boolean;
 }
 
 export interface LoginResponse {
   id: number;
   name: string;
   role: MemberRole;
+  mustChangePin: boolean;
+}
+
+export interface LoginBlockResponse {
+  ip: string;
+  recentFailures: number;
+  blockedUntil: string | null;
 }
 
 export interface ChangeEmojiRequest {

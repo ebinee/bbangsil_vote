@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 export interface TutorialStep {
-  /** 강조할 요소의 data-tour 값. null이면 화면 가운데에 말풍선만 띄운다. */
+  /**
+   * 강조할 요소의 data-tour 값. 같은 값을 여러 요소에 붙이면 그 요소들을 모두 감싸는 영역을 강조한다.
+   * null이면 화면 가운데에 말풍선만 띄운다.
+   */
   target: string | null;
   title: string;
   text: string;
@@ -20,6 +23,8 @@ interface Rect {
 
 const PAD = 6;
 const BUBBLE_WIDTH = 300;
+const BUBBLE_GAP = 14;
+const DIM = "rgb(46 27 18 / 0.55)";
 
 function sameRect(a: Rect | null, b: Rect | null) {
   return (
@@ -28,117 +33,124 @@ function sameRect(a: Rect | null, b: Rect | null) {
   );
 }
 
+/** 가로 스크롤 영역(표 등) 안에 있는 대상이 화면 밖이면 가로로 가운데까지 스크롤한다. */
+function revealHorizontally(el: HTMLElement, stopAt: HTMLElement) {
+  let parent = el.parentElement;
+  while (parent && parent !== stopAt) {
+    const overflowX = getComputedStyle(parent).overflowX;
+    if ((overflowX === "auto" || overflowX === "scroll") && parent.scrollWidth > parent.clientWidth) {
+      const p = parent.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const delta = r.left + r.width / 2 - (p.left + p.width / 2);
+      parent.scrollBy({ left: delta, behavior: "smooth" });
+    }
+    parent = parent.parentElement;
+  }
+}
+
 /**
- * 게임 튜토리얼식 오버레이. 강조한 요소 주변만 뚫린 어두운 막을 깔아서
- * 그 요소만 실제로 누를 수 있게 하고, 말풍선이 단계마다 그 요소 옆으로 움직인다.
+ * 게임 튜토리얼식 오버레이.
+ *
+ * 강조 구멍·말풍선·클릭 차단막을 화면 고정(fixed) 좌표가 아니라 연습 화면 "콘텐츠 안" 좌표에 그린다.
+ * 그래서 콘텐츠와 함께 스크롤되고, iOS/카톡 인앱 브라우저처럼 화면 고정 좌표와
+ * getBoundingClientRect가 어긋나는 환경에서도 구멍이 엉뚱한 곳에 생기지 않는다.
+ * (예전에는 구멍이 어긋나서 실제 버튼을 눌러도 막힌 곳으로 판정돼 말풍선이 계속 흔들렸다.)
  */
 export function TutorialOverlay({
-  containerRef,
+  scrollRef,
+  contentRef,
   steps,
   index,
   onNext,
   onExit,
 }: {
-  containerRef: RefObject<HTMLElement | null>;
+  /** 스크롤되는 연습 모드 컨테이너 */
+  scrollRef: RefObject<HTMLElement | null>;
+  /** 오버레이가 그려지는 콘텐츠 영역(position: relative). 이 컴포넌트는 이 요소 안에 렌더링되어야 한다. */
+  contentRef: RefObject<HTMLElement | null>;
   steps: TutorialStep[];
   index: number;
   onNext: () => void;
   onExit: () => void;
 }) {
   const step = steps[index];
-  const [rect, setRect] = useState<Rect | null>(null);
-  const [viewport, setViewport] = useState({ w: 0, h: 0 });
-  const [nudge, setNudge] = useState(0);
-  const rectRef = useRef<Rect | null>(null);
-  // 실제로 스크롤을 따라가는 중(매 프레임 측정)엔 CSS 전환을 끄고(목표가 계속
-  // 움직이는데 전환까지 겹치면 쫓아가다 덜컹거린다), 스크롤 없이 단계만 바뀐
-  // 경우엔 켜서 이전 위치에서 새 위치로 부드럽게 슬라이드하게 한다.
-  const [tracking, setTracking] = useState(false);
+  const [hole, setHole] = useState<Rect | null>(null);
+  const [contentWidth, setContentWidth] = useState(0);
+  const [nudge, setNudge] = useState({ index, count: 0 });
+  const holeRef = useRef<Rect | null>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
+  const scrolledFor = useRef<number | null>(null);
 
-  // 단계가 바뀌면 대상 요소가 보이게 스크롤한다. "center"로 매번 화면 한가운데로
-  // 크게 끌어오면 모바일에서 스크롤 폭이 쓸데없이 커서 더 어색하게 느껴지므로,
-  // 이미 보이면 가만히 두고 안 보일 때만 가장 가까운 쪽으로 살짝 당긴다.
-  useLayoutEffect(() => {
-    if (!step.target) return;
-    const el = containerRef.current?.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);
-    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [containerRef, step.target]);
-
-  // 구멍/말풍선이 스크롤을 따라가도록 위치를 확인한다. 타겟이 이미 화면 안에
-  // 있어서 scrollIntoView가 실제로는 아무것도 움직이지 않는 단계도 많은데,
-  // 예전엔 그런 경우에도 무조건 0.5초 동안 매 프레임 getBoundingClientRect(강제
-  // 레이아웃 계산)를 돌려서 단계 전환마다 불필요하게 버벅였다. 이제는 실제로
-  // 스크롤 이벤트가 들어올 때만 프레임 단위 추적을 켠다 — 안 움직이면 최초
-  // 1회 측정 이후 추가 작업이 전혀 없다.
+  // 대상 위치를 매 프레임 콘텐츠 기준 좌표로 잰다(내용이 늘거나 가로 스크롤돼도 따라가도록)
   useEffect(() => {
-    const container = containerRef.current;
+    let frame = 0;
+    scrolledFor.current = null;
 
-    function measure() {
-      const el = step.target
-        ? containerRef.current?.querySelector<HTMLElement>(`[data-tour="${step.target}"]`)
-        : null;
-      let next: Rect | null = null;
-      if (el) {
+    function measure(content: HTMLElement): Rect | null {
+      if (!step.target) return null;
+      const els = content.querySelectorAll<HTMLElement>(`[data-tour="${step.target}"]`);
+      const base = content.getBoundingClientRect();
+      let top = Infinity;
+      let left = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      els.forEach((el) => {
         const r = el.getBoundingClientRect();
-        next = {
-          top: Math.round(r.top - PAD),
-          left: Math.round(r.left - PAD),
-          width: Math.round(r.width + PAD * 2),
-          height: Math.round(r.height + PAD * 2),
-        };
-      }
-      if (!sameRect(next, rectRef.current)) {
-        rectRef.current = next;
-        setRect(next);
-      }
-      // 모바일 주소창이 접히고 펴지면서 실제 보이는 영역 크기가 바뀌는 걸 반영하려고
-      // visualViewport가 있으면 그걸 쓴다(layout viewport 기준인 innerWidth/Height는
-      // 주소창이 접혀도 안 바뀌어서 화면과 어긋난다).
-      const vv = window.visualViewport;
-      const w = vv?.width ?? window.innerWidth;
-      const h = vv?.height ?? window.innerHeight;
-      setViewport((v) => (v.w === w && v.h === h ? v : { w, h }));
+        if (r.width === 0 && r.height === 0) return;
+        top = Math.min(top, r.top);
+        left = Math.min(left, r.left);
+        right = Math.max(right, r.right);
+        bottom = Math.max(bottom, r.bottom);
+      });
+      if (top === Infinity) return null;
+      const l = Math.max(0, Math.round(left - base.left - PAD));
+      const r = Math.min(content.clientWidth, Math.round(right - base.left + PAD));
+      const t = Math.round(top - base.top - PAD);
+      return { top: t, left: l, width: Math.max(0, r - l), height: Math.round(bottom - top + PAD * 2) };
     }
 
-    measure();
+    function scrollToStep(content: HTMLElement, rect: Rect | null) {
+      const scroller = scrollRef.current;
+      const bubble = bubbleRef.current;
+      if (!scroller || !rect || !bubble) return;
+      // 화면 크기에 따라 숨겨진(표/카드 중 하나) 요소는 건너뛴다
+      const first = Array.from(content.querySelectorAll<HTMLElement>(`[data-tour="${step.target}"]`)).find(
+        (el) => el.getClientRects().length > 0,
+      );
+      if (first) revealHorizontally(first, content);
 
-    let frame = 0;
-    let trackUntil = 0; // 이 시각까지는 스크롤/뷰포트 변화가 "진행 중"이라고 보고 매 프레임 측정한다
-    const SETTLE_MS = 150; // 마지막 이벤트 이후 이만큼은 더 따라간다(관성/보정 스크롤, 주소창 접힘 애니메이션 대비)
+      const header = scroller.querySelector<HTMLElement>("[data-tour-header]");
+      const headerH = header?.offsetHeight ?? 0;
+      const contentTop = content.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      const unionTop = contentTop + rect.top - 12;
+      const unionBottom = contentTop + rect.top + rect.height + BUBBLE_GAP + bubble.offsetHeight + 12;
+      const viewH = scroller.clientHeight - headerH;
+      const unionH = unionBottom - unionTop;
+      const target = unionH <= viewH ? unionTop - headerH - (viewH - unionH) / 2 : unionTop - headerH;
+      scroller.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+    }
 
-    function tick(now: number) {
-      if (now >= trackUntil) {
-        frame = 0;
-        setTracking(false);
-        return;
+    function tick() {
+      const content = contentRef.current;
+      if (content) {
+        const next = measure(content);
+        if (!sameRect(next, holeRef.current)) {
+          holeRef.current = next;
+          setHole(next);
+        }
+        setContentWidth((w) => (w === content.clientWidth ? w : content.clientWidth));
+        // 말풍선까지 그려진 첫 프레임에 한 번만, 대상+말풍선이 함께 보이도록 스크롤
+        if (scrolledFor.current !== index && next && bubbleRef.current) {
+          scrolledFor.current = index;
+          scrollToStep(content, next);
+        }
       }
-      measure();
       frame = requestAnimationFrame(tick);
     }
-
-    // 스크롤뿐 아니라 뷰포트 크기 변화(모바일 주소창 접힘/펴짐)도 같은 방식으로
-    // 추적한다 — 그냥 resize로 한 번 측정만 하면 전환 애니메이션이 걸린 채로
-    // 갑자기 튀어서(포커스가 화면과 어긋나는 것처럼 보임) tracking 모드로 처리한다.
-    function onViewportChange() {
-      setTracking(true);
-      trackUntil = performance.now() + SETTLE_MS;
-      if (!frame) frame = requestAnimationFrame(tick);
-    }
-
-    const visualViewport = window.visualViewport;
-    container?.addEventListener("scroll", onViewportChange, { passive: true });
-    window.addEventListener("resize", onViewportChange);
-    visualViewport?.addEventListener("resize", onViewportChange);
-    visualViewport?.addEventListener("scroll", onViewportChange);
-    return () => {
-      cancelAnimationFrame(frame);
-      container?.removeEventListener("scroll", onViewportChange);
-      window.removeEventListener("resize", onViewportChange);
-      visualViewport?.removeEventListener("resize", onViewportChange);
-      visualViewport?.removeEventListener("scroll", onViewportChange);
-      setTracking(false); // 다음 단계는 항상 "전환 켜짐"으로 시작한다
-    };
-  }, [containerRef, step.target]);
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [contentRef, scrollRef, step.target, index]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -148,96 +160,113 @@ export function TutorialOverlay({
     return () => window.removeEventListener("keydown", onKey);
   }, [onExit]);
 
-  // 막힌 곳을 누르면 말풍선을 살짝 흔들어서 "여기를 눌러야 해요"를 알려준다
+  // 키보드 사용자를 위해 "다음" 버튼에 포커스. 모바일에서 화면이 튀지 않게 스크롤은 막는다.
+  useEffect(() => {
+    if (!step.waitFor) nextButtonRef.current?.focus({ preventScroll: true });
+  }, [index, step.waitFor]);
+
+  // 막힌 곳을 누르면 말풍선을 살짝 흔들어서 "여기를 눌러야 해요"를 알려준다.
+  // 단계가 바뀌면 흔들림 상태는 초기화된다.
+  const shakeCount = nudge.index === index ? nudge.count : 0;
   function blockedClick() {
-    setNudge((n) => n + 1);
+    setNudge((prev) => ({ index, count: prev.index === index ? prev.count + 1 : 1 }));
   }
 
-  // 클릭을 막는 투명한 영역(구멍 바깥 4조각)과 실제로 눈에 보이는 어둡게 처리는
-  // 분리한다. 예전엔 어두운 배경 자체를 4조각으로 나눠 그렸는데, 조각 경계가
-  // 서브픽셀 반올림으로 살짝 어긋나면 화면에 가느다란 선이 보이는 문제가 있었다.
-  // 보이는 어둠은 구멍 요소 하나에 거대한 box-shadow를 둘러서(spotlight 기법)
-  // 이음새 없이 한 번에 그린다.
-  const catchClick = "fixed z-[60]";
-  const moveClass = tracking ? "" : "transition-all duration-150 ease-out";
-  const hole = rect;
-
-  const bubbleWidth = Math.min(BUBBLE_WIDTH, viewport.w - 32);
+  const showHole = step.target !== null && hole !== null;
+  const bubbleWidth = Math.min(BUBBLE_WIDTH, Math.max(0, (contentWidth || BUBBLE_WIDTH + 32) - 16));
   let bubbleStyle: React.CSSProperties;
-  if (!hole) {
-    bubbleStyle = { top: viewport.h / 2, left: (viewport.w - bubbleWidth) / 2, transform: "translateY(-50%)" };
+  let bubblePosition: string;
+  if (showHole && hole) {
+    const left = Math.max(8, Math.min(hole.left + hole.width / 2 - bubbleWidth / 2, contentWidth - bubbleWidth - 8));
+    bubbleStyle = { top: hole.top + hole.height + BUBBLE_GAP, left, width: bubbleWidth };
+    bubblePosition = "absolute";
   } else {
-    const left = Math.max(16, Math.min(hole.left + hole.width / 2 - bubbleWidth / 2, viewport.w - bubbleWidth - 16));
-    const below = hole.top + hole.height + 220 < viewport.h || hole.top < 240;
-    bubbleStyle = below ? { top: hole.top + hole.height + 12, left } : { top: hole.top - 12, left, transform: "translateY(-100%)" };
+    bubbleStyle = { top: "50%", left: "50%", width: Math.min(BUBBLE_WIDTH, 340), transform: "translate(-50%, -50%)" };
+    bubblePosition = "fixed";
   }
+
+  const bubble = (
+    <div
+      ref={bubbleRef}
+      key={`${index}-${shakeCount}`}
+      role="dialog"
+      aria-live="polite"
+      className={`${bubblePosition} z-[70] max-w-[calc(100vw-2rem)] rounded-2xl border border-accent/30 bg-paper p-4 shadow-2xl ${
+        shakeCount > 0 ? "tutorial-shake" : "tutorial-pop"
+      }`}
+      style={bubbleStyle}
+    >
+      <div className="mb-1 flex items-center justify-between">
+        <span className="text-[11px] font-semibold text-accent">
+          {index + 1} / {steps.length}
+        </span>
+        <button type="button" onClick={onExit} className="-m-2 p-2 text-xs text-ink-soft hover:text-ink">
+          건너뛰기
+        </button>
+      </div>
+      <p className="mb-1 font-display text-lg text-ink">{step.title}</p>
+      <p className="text-sm leading-relaxed text-ink">{step.text}</p>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="flex gap-1">
+          {steps.map((s, i) => (
+            <span
+              key={i}
+              className={`h-1.5 rounded-full ${i === index ? "w-4 bg-accent" : i < index ? "w-1.5 bg-accent/50" : "w-1.5 bg-line"}`}
+            />
+          ))}
+        </div>
+        {step.waitFor ? (
+          <span className="animate-bounce whitespace-nowrap text-sm font-semibold text-accent">👆 직접 눌러보세요</span>
+        ) : (
+          <button
+            ref={nextButtonRef}
+            type="button"
+            onClick={onNext}
+            className="rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-paper hover:bg-accent-dark"
+          >
+            {index === steps.length - 1 ? "완료" : "다음"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  if (!showHole || !hole) {
+    return (
+      <>
+        <div className="fixed inset-0 z-[60]" style={{ background: DIM }} onClick={blockedClick} />
+        {bubble}
+      </>
+    );
+  }
+
+  const bottom = hole.top + hole.height;
+  const right = hole.left + hole.width;
+  // 투명한 차단막 4장: 구멍 바깥을 누르면 막고 말풍선을 흔든다. 구멍 안은 실제 화면이 그대로 눌린다.
+  const blocker = "absolute z-[60]";
 
   return (
     <>
-      {hole ? (
-        <>
-          <div className={catchClick} style={{ top: 0, left: 0, right: 0, height: Math.max(0, hole.top) }} onClick={blockedClick} />
-          <div className={catchClick} style={{ top: hole.top + hole.height, left: 0, right: 0, bottom: 0 }} onClick={blockedClick} />
-          <div className={catchClick} style={{ top: hole.top, left: 0, width: Math.max(0, hole.left), height: hole.height }} onClick={blockedClick} />
-          <div className={catchClick} style={{ top: hole.top, left: hole.left + hole.width, right: 0, height: hole.height }} onClick={blockedClick} />
-          <div
-            className={`pointer-events-none fixed z-[59] rounded-xl ${moveClass}`}
-            style={{
-              top: hole.top,
-              left: hole.left,
-              width: hole.width,
-              height: hole.height,
-              boxShadow: "0 0 0 9999px rgb(46 27 18 / 0.55)",
-            }}
-          />
-          <div
-            className={`pointer-events-none fixed z-[61] rounded-xl ring-4 ring-accent/80 tutorial-pulse ${moveClass}`}
-            style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height }}
-          />
-        </>
-      ) : (
-        <div className="fixed inset-0 z-[60] bg-ink/55 tutorial-pop" onClick={blockedClick} />
-      )}
+      <div className={blocker} style={{ top: 0, left: 0, right: 0, height: Math.max(0, hole.top) }} onClick={blockedClick} />
+      <div className={blocker} style={{ top: bottom, left: 0, right: 0, bottom: 0 }} onClick={blockedClick} />
+      <div className={blocker} style={{ top: hole.top, left: 0, width: hole.left, height: hole.height }} onClick={blockedClick} />
+      <div className={blocker} style={{ top: hole.top, left: right, right: 0, height: hole.height }} onClick={blockedClick} />
 
+      {/* 구멍: 아주 큰 그림자로 바깥을 어둡게 칠한다. 클릭은 통과시킨다. */}
       <div
-        key={`${index}-${nudge}`}
-        role="dialog"
-        aria-live="polite"
-        className={`fixed z-[70] rounded-2xl border border-accent/30 bg-paper p-4 shadow-2xl ${
-          nudge > 0 ? "tutorial-shake" : "tutorial-pop"
-        }`}
-        style={{ ...bubbleStyle, width: bubbleWidth }}
+        className="pointer-events-none absolute z-[60] rounded-xl transition-[top,left,width,height] duration-200 ease-out"
+        style={{
+          top: hole.top,
+          left: hole.left,
+          width: hole.width,
+          height: hole.height,
+          boxShadow: `0 0 0 4px rgb(138 58 40 / 0.85), 0 0 0 200vmax ${DIM}`,
+        }}
       >
-        <div className="mb-1 flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-accent">
-            {index + 1} / {steps.length}
-          </span>
-          <button type="button" onClick={onExit} className="text-xs text-ink-soft hover:text-ink">
-            건너뛰기
-          </button>
-        </div>
-        <p className="mb-1 font-display text-lg text-ink">{step.title}</p>
-        <p className="text-sm leading-relaxed text-ink">{step.text}</p>
-        <div className="mt-3 flex items-center justify-between">
-          <div className="flex gap-1">
-            {steps.map((s, i) => (
-              <span key={i} className={`h-1.5 rounded-full ${i === index ? "w-4 bg-accent" : i < index ? "w-1.5 bg-accent/50" : "w-1.5 bg-line"}`} />
-            ))}
-          </div>
-          {step.waitFor ? (
-            <span className="animate-bounce text-sm font-semibold text-accent">👆 직접 눌러보세요</span>
-          ) : (
-            <button
-              type="button"
-              onClick={onNext}
-              autoFocus
-              className="rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-paper hover:bg-accent-dark"
-            >
-              {index === steps.length - 1 ? "완료" : "다음"}
-            </button>
-          )}
-        </div>
+        <div className="tutorial-pulse absolute inset-0 rounded-xl" />
       </div>
+
+      {bubble}
     </>
   );
 }

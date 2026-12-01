@@ -4,7 +4,8 @@ import { useState } from "react";
 import { TutorialLauncher, type Emit } from "@/components/tutorial/TutorialLauncher";
 import type { TutorialStep } from "@/components/tutorial/TutorialOverlay";
 
-const STORAGE_KEY = "bbangsil.tutorial.admin.v1";
+// 시나리오를 바꾸면 다시 보도록 뒤 버전을 올린다(v2: 모니터링 탭 안내 추가)
+const STORAGE_KEY = "bbangsil.tutorial.admin.v2";
 
 type Role = "MEMBER" | "ADMIN";
 
@@ -70,7 +71,12 @@ const STEPS: TutorialStep[] = [
   {
     target: null,
     title: "투표 만들기는 이렇게 🍞",
-    text: "「투표 관리」 탭에서 제목과 항목을 넣고, 발행 시각을 미래로 정하면 그 시각에 자동 공개돼요. 모든 기록은 「감사로그」에 남아요.",
+    text: "「투표 관리」 탭에서 제목과 항목을 넣고, 발행 시각을 미래로 정하면 그 시각에 자동 공개돼요. 공개 전에는 「대기중」, 열려 있으면 「진행중」으로 표시돼요.",
+  },
+  {
+    target: null,
+    title: "문제가 생기면 「모니터링」",
+    text: "여러 명이 로그인이 안 된다면 「모니터링 › 로그인 차단」을 보세요. 같은 와이파이(IP)에서 많이 틀리면 잠깐 막히는데 거기서 바로 풀 수 있어요. 누가 언제 무엇을 바꿨는지는 「모니터링 › 감사로그」에 남아요.",
   },
 ];
 
@@ -100,6 +106,79 @@ function PracticeMembers({ emit }: { emit: Emit }) {
   const allSelected = selected.size === members.length;
   const th = "whitespace-nowrap px-3 py-2";
   const btn = "whitespace-nowrap rounded-md border border-line bg-paper px-2.5 py-1 text-xs text-ink hover:bg-cream";
+
+  // 실제 회원 관리 화면(MemberTable)처럼 넓은 화면은 표, 모바일은 카드로 보여준다.
+  // 두 모양에 같은 data-tour 값을 붙여 두면, 튜토리얼은 화면에 보이는 쪽만 골라 강조한다.
+  function controls(m: FakeMember) {
+    return {
+      checkbox: (
+        <input
+          type="checkbox"
+          data-tour="checks"
+          checked={selected.has(m.id)}
+          onChange={() => toggle(m.id)}
+          aria-label={`${m.name} 선택`}
+          className="h-4 w-4 accent-accent"
+        />
+      ),
+      role: (
+        <select
+          data-tour={`role-${m.id}`}
+          value={m.role}
+          aria-label={`${m.name} 역할`}
+          onChange={(e) => {
+            update(m.id, { role: e.target.value as Role });
+            if (e.target.value === "ADMIN") emit(`role-${m.id}`);
+          }}
+          className={`rounded border px-1 py-0.5 text-xs ${m.role === "ADMIN" ? "border-accent/40 text-accent-dark" : "border-line text-ink-soft"}`}
+        >
+          <option value="MEMBER">회원</option>
+          <option value="ADMIN">관리자</option>
+        </select>
+      ),
+      term: (
+        <select
+          data-tour={`term-${m.id}`}
+          value={m.term}
+          aria-label={`${m.name} 학기`}
+          onChange={(e) => {
+            update(m.id, { term: e.target.value });
+            if (e.target.value) emit(`term-${m.id}`);
+          }}
+          className={`rounded border px-1 py-0.5 text-xs ${m.term ? "border-line" : "border-red-300 text-red-600"}`}
+        >
+          <option value="">(미배정)</option>
+          <option value="2026-2">2026-2</option>
+        </select>
+      ),
+      active: (
+        <button
+          type="button"
+          data-tour={`active-${m.id}`}
+          onClick={() => {
+            update(m.id, { active: !m.active });
+            if (m.active) emit(`active-${m.id}`);
+          }}
+          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${m.active ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"}`}
+        >
+          {m.active ? "활성" : "비활성"}
+        </button>
+      ),
+      lock: m.locked ? (
+        <button
+          type="button"
+          data-tour={`unlock-${m.id}`}
+          onClick={() => {
+            update(m.id, { locked: false });
+            emit(`unlock-${m.id}`);
+          }}
+          className="whitespace-nowrap rounded border border-amber-300 px-2 py-0.5 text-xs text-amber-700 hover:bg-amber-50"
+        >
+          잠김 · 해제
+        </button>
+      ) : null,
+    };
+  }
 
   return (
     <div className="space-y-3">
@@ -131,14 +210,20 @@ function PracticeMembers({ emit }: { emit: Emit }) {
         </div>
       )}
 
-      <div className="relative overflow-x-auto rounded-xl border border-line bg-paper shadow-sm">
-        {/* 체크박스 열 전체를 강조하기 위한 투명 영역 */}
-        <div data-tour="checks" className="pointer-events-none absolute inset-y-0 left-0 w-10" />
+      {/* 넓은 화면: 표 */}
+      <div className="hidden overflow-x-auto rounded-xl border border-line bg-paper shadow-sm md:block">
         <table className="w-full text-left">
           <thead className="bg-cream text-xs text-ink-soft">
             <tr>
               <th className={th}>
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="전체 선택" className="h-4 w-4 accent-accent" />
+                <input
+                  type="checkbox"
+                  data-tour="checks"
+                  checked={allSelected}
+                  onChange={toggleAll}
+                  aria-label="전체 선택"
+                  className="h-4 w-4 accent-accent"
+                />
               </th>
               <th className={th}>이름</th>
               <th className={th}>역할</th>
@@ -148,84 +233,60 @@ function PracticeMembers({ emit }: { emit: Emit }) {
             </tr>
           </thead>
           <tbody>
-            {members.map((m) => (
-              <tr key={m.id} className={`border-b border-line text-sm ${selected.has(m.id) ? "bg-accent/5" : ""}`}>
-                <td className="px-3 py-2">
-                  <input
-                    type="checkbox"
-                    checked={selected.has(m.id)}
-                    onChange={() => toggle(m.id)}
-                    aria-label={`${m.name} 선택`}
-                    className="h-4 w-4 accent-accent"
-                  />
-                </td>
-                <td className="whitespace-nowrap px-3 py-2">
-                  {m.name}
-                  <span className="ml-1 text-xs text-ink-soft">{m.studentId}</span>
-                </td>
-                <td className="px-3 py-2">
-                  <select
-                    data-tour={`role-${m.id}`}
-                    value={m.role}
-                    onChange={(e) => {
-                      update(m.id, { role: e.target.value as Role });
-                      if (e.target.value === "ADMIN") emit(`role-${m.id}`);
-                    }}
-                    className={`rounded border px-1 py-0.5 text-xs ${m.role === "ADMIN" ? "border-accent/40 text-accent-dark" : "border-line text-ink-soft"}`}
-                  >
-                    <option value="MEMBER">회원</option>
-                    <option value="ADMIN">관리자</option>
-                  </select>
-                </td>
-                <td className="px-3 py-2">
-                  <select
-                    data-tour={`term-${m.id}`}
-                    value={m.term}
-                    onChange={(e) => {
-                      update(m.id, { term: e.target.value });
-                      if (e.target.value) emit(`term-${m.id}`);
-                    }}
-                    className={`rounded border px-1 py-0.5 text-xs ${m.term ? "border-line" : "border-red-300 text-red-600"}`}
-                  >
-                    <option value="">(미배정)</option>
-                    <option value="2026-2">2026-2</option>
-                  </select>
-                </td>
-                <td className="px-3 py-2">
-                  <button
-                    type="button"
-                    data-tour={`active-${m.id}`}
-                    onClick={() => {
-                      update(m.id, { active: !m.active });
-                      if (m.active) emit(`active-${m.id}`);
-                    }}
-                    className={`rounded-full px-2 py-0.5 text-xs ${m.active ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"}`}
-                  >
-                    {m.active ? "활성" : "비활성"}
-                  </button>
-                </td>
-                <td className="px-3 py-2">
-                  {m.locked ? (
-                    <button
-                      type="button"
-                      data-tour={`unlock-${m.id}`}
-                      onClick={() => {
-                        update(m.id, { locked: false });
-                        emit(`unlock-${m.id}`);
-                      }}
-                      className="whitespace-nowrap rounded border border-amber-300 px-2 py-0.5 text-xs text-amber-700 hover:bg-amber-50"
-                    >
-                      잠김 · 해제
-                    </button>
-                  ) : (
-                    <span className="text-xs text-ink-soft">-</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {members.map((m) => {
+              const c = controls(m);
+              return (
+                <tr key={m.id} className={`border-b border-line text-sm ${selected.has(m.id) ? "bg-accent/5" : ""}`}>
+                  <td className="px-3 py-2">{c.checkbox}</td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    {m.name}
+                    <span className="ml-1 text-xs text-ink-soft">{m.studentId}</span>
+                  </td>
+                  <td className="px-3 py-2">{c.role}</td>
+                  <td className="px-3 py-2">{c.term}</td>
+                  <td className="px-3 py-2">{c.active}</td>
+                  <td className="px-3 py-2">{c.lock ?? <span className="text-xs text-ink-soft">-</span>}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+
+      {/* 모바일: 카드(가로 스크롤 없음) */}
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-paper shadow-sm md:hidden">
+        <li className="flex items-center gap-3 bg-cream px-3 py-2 text-xs text-ink-soft">
+          <input
+            type="checkbox"
+            data-tour="checks"
+            checked={allSelected}
+            onChange={toggleAll}
+            aria-label="전체 선택"
+            className="h-4 w-4 accent-accent"
+          />
+          전체 선택
+        </li>
+        {members.map((m) => {
+          const c = controls(m);
+          return (
+            <li key={m.id} className={`px-3 py-2.5 ${selected.has(m.id) ? "bg-accent/5" : ""}`}>
+              <div className="flex items-center gap-3">
+                {c.checkbox}
+                <p className="min-w-0 flex-1 truncate text-sm text-ink">
+                  {m.name}
+                  <span className="ml-1.5 text-xs tabular-nums text-ink-soft">{m.studentId}</span>
+                </p>
+                {c.active}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
+                {c.role}
+                {c.term}
+                {c.lock}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

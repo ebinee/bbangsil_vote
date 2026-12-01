@@ -37,12 +37,12 @@ export function AuthForm() {
 
     setSubmitting(true);
     try {
-      await apiFetch<LoginResponse>("/auth/login", {
+      const res = await apiFetch<LoginResponse>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ studentId, pin }),
       });
       await mutate("/auth/me");
-      router.push("/");
+      router.push(res.mustChangePin ? "/settings" : "/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "요청 중 오류가 발생했습니다");
     } finally {

@@ -1,15 +1,6 @@
 import type { VoterSummary } from "@/lib/types";
 import { DEFAULT_EMOJI } from "@/lib/emoji";
-
-function formatTime(iso: string): string {
-  const date = new Date(iso);
-  return date.toLocaleString("ko-KR", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+import { formatClock, formatFullDateTime } from "@/lib/format";
 
 /**
  * 참여자 목록. 사람이 많아도 세로로 길어지지 않게 여러 열로 나눈다.
@@ -42,7 +33,9 @@ export function VoterList({ voters, myMemberId }: { voters: VoterSummary[]; myMe
                 {voter.displayName}
                 {isMe ? " (나)" : ""}
               </span>
-              <span className="shrink-0 text-[11px] tabular-nums text-ink-soft/70">{formatTime(voter.createdAt)}</span>
+              <span title={formatFullDateTime(voter.createdAt)} className="shrink-0 text-[11px] tabular-nums text-ink-soft/70">
+                {formatClock(voter.createdAt)}
+              </span>
             </li>
           );
         })}

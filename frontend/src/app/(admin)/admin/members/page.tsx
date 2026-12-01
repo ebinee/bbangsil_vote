@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import useSWR from "swr";
 import type { AdminMemberResponse, TermResponse } from "@/lib/types";
 import { MemberTable } from "@/components/admin/MemberTable";
 import { BulkImportForm } from "@/components/admin/BulkImportForm";
-import { CreateTermForm } from "@/components/admin/CreateTermForm";
+import { CreateTermForm, formatTermPeriod } from "@/components/admin/CreateTermForm";
 
 const UNASSIGNED = "unassigned";
 
@@ -14,6 +14,16 @@ export default function AdminMembersPage() {
   const { data: terms } = useSWR<TermResponse[]>("/admin/terms");
   const [termFilter, setTermFilter] = useState("");
   const [search, setSearch] = useState("");
+
+  const memberCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    members?.forEach((m) => {
+      if (m.termId !== null) counts.set(m.termId, (counts.get(m.termId) ?? 0) + 1);
+    });
+    return counts;
+  }, [members]);
+
+  const selectedTerm = terms?.find((t) => String(t.id) === termFilter);
 
   const normalizedSearch = search.trim().toLowerCase();
   const filteredMembers = members?.filter((member) => {
@@ -29,23 +39,25 @@ export default function AdminMembersPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-6">
-      <CreateTermForm />
+      <CreateTermForm terms={terms ?? []} memberCounts={memberCounts} />
       <BulkImportForm terms={terms ?? []} />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="space-y-2">
         <h2 className="text-2xl text-ink">회원 목록</h2>
+        {/* 모바일에서도 한 줄에 들어가게: 검색창은 남는 폭을 다 쓰고, 학기 필터는 내용만큼 */}
         <div className="flex items-center gap-2">
           <input
-            type="text"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="이름 또는 학번 검색"
-            className="w-44 rounded-md border border-line px-2 py-1 text-sm focus:border-accent focus:outline-none"
+            className="min-w-0 flex-1 rounded-md border border-line px-2 py-1 text-sm focus:border-accent focus:outline-none sm:max-w-xs"
           />
           <select
             value={termFilter}
             onChange={(e) => setTermFilter(e.target.value)}
-            className="rounded-md border border-line px-2 py-1 text-sm"
+            aria-label="학기 필터"
+            className="shrink-0 rounded-md border border-line px-2 py-1 text-sm"
           >
             <option value="">전체 학기</option>
             <option value={UNASSIGNED}>미배정</option>
@@ -56,6 +68,11 @@ export default function AdminMembersPage() {
             ))}
           </select>
         </div>
+        {selectedTerm && (
+          <p className="text-xs tabular-nums text-ink-soft">
+            {selectedTerm.name} 기간: {formatTermPeriod(selectedTerm)}
+          </p>
+        )}
       </div>
       {isLoading && <p className="text-sm text-ink-soft">불러오는 중...</p>}
       {filteredMembers && filteredMembers.length === 0 && (

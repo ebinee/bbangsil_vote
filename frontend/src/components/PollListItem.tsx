@@ -1,18 +1,13 @@
 import Link from "next/link";
 import type { PollResponse } from "@/lib/types";
+import { formatShortDateTime } from "@/lib/format";
 
 export function isPollClosed(poll: PollResponse) {
   return poll.status !== "ACTIVE" || new Date(poll.closesAt) < new Date();
 }
 
 export function formatDeadline(iso: string) {
-  return new Date(iso).toLocaleString("ko-KR", {
-    month: "numeric",
-    day: "numeric",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatShortDateTime(iso);
 }
 
 /** 홈 화면 목록의 한 줄. 누르면 투표 상세 페이지로 간다. */

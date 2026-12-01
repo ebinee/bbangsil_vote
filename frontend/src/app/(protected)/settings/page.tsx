@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { mutate } from "swr";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -75,7 +76,14 @@ function EmojiForm({ currentEmoji }: { currentEmoji: string }) {
   );
 }
 
-function PinForm() {
+// 서버의 DefaultPinPolicy와 같은 규칙: 학번 숫자의 뒤 4자리.
+function defaultPinFor(studentId: string) {
+  const digits = studentId.replace(/\D/g, "");
+  return digits.length >= 4 ? digits.slice(-4) : null;
+}
+
+function PinForm({ studentId, forced }: { studentId: string; forced: boolean }) {
+  const router = useRouter();
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -105,6 +113,10 @@ function PinForm() {
       setMessage({ ok: false, text: "새 PIN이 지금 PIN과 같아요" });
       return;
     }
+    if (newPin === defaultPinFor(studentId)) {
+      setMessage({ ok: false, text: "학번 뒷자리(초기 PIN)는 새 PIN으로 쓸 수 없어요" });
+      return;
+    }
     setConfirming(true);
   }
 
@@ -115,6 +127,11 @@ function PinForm() {
       await apiFetch<void>("/account/pin", { method: "PATCH", body: JSON.stringify(body) });
       resetFields();
       setMessage({ ok: true, text: "PIN을 바꿨어요. 다른 기기에서는 다시 로그인해야 해요" });
+      if (forced) {
+        // 강제 변경 상태가 풀렸으니 내 정보를 다시 받아 잠금을 해제하고 홈으로 보낸다.
+        await mutate("/auth/me");
+        router.replace("/");
+      }
     } catch (err) {
       setMessage({ ok: false, text: err instanceof ApiError ? err.message : "변경에 실패했습니다" });
     } finally {
@@ -180,8 +197,14 @@ export default function SettingsPage() {
           학번 {user.studentId} · {user.role === "ADMIN" ? "관리자" : "회원"}
         </p>
       )}
-      {user && <EmojiForm currentEmoji={user.emoji} />}
-      <PinForm />
+      {user?.mustChangePin && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <strong className="block">처음 쓰는 PIN을 바꿔주세요</strong>
+          지금 PIN은 학번 뒷자리라 누구나 알 수 있어요. 새 PIN으로 바꾸면 투표 등 다른 기능을 쓸 수 있어요.
+        </div>
+      )}
+      {user && !user.mustChangePin && <EmojiForm currentEmoji={user.emoji} />}
+      {user && <PinForm studentId={user.studentId} forced={user.mustChangePin} />}
     </div>
   );
 }

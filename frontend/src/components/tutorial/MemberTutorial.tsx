@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TutorialLauncher, type Emit } from "@/components/tutorial/TutorialLauncher";
 import type { TutorialStep } from "@/components/tutorial/TutorialOverlay";
+import { formatClock } from "@/lib/format";
 
 // 시나리오를 바꾸면 사람들이 다시 보도록 뒤 버전도 올린다.
 const STORAGE_KEY = "bbangsil.tutorial.member.v1";
@@ -92,7 +93,7 @@ const STEPS: TutorialStep[] = [
 ];
 
 function now() {
-  return new Date().toLocaleTimeString("ko-KR", { hour12: false });
+  return formatClock(new Date());
 }
 
 function PracticePoll({ emit }: { emit: Emit }) {
@@ -149,7 +150,7 @@ function PracticePoll({ emit }: { emit: Emit }) {
               <p className="font-medium text-ink">🍰10월 1주차 정기 베이킹🍰</p>
               <span className="rounded-full bg-cream px-2 py-0.5 text-[11px] text-ink-soft">복수선택</span>
             </div>
-            <p className="mt-0.5 text-xs text-ink-soft">9. 27. (월) 오후 11:59 마감 · 항목 3개 · 투표 10건</p>
+            <p className="mt-0.5 text-xs text-ink-soft">12/1(월) 23:59 마감 · 항목 3개 · 투표 10건</p>
           </div>
           <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-paper">투표하기</span>
         </button>
@@ -215,11 +216,10 @@ function PracticePoll({ emit }: { emit: Emit }) {
                         isMe ? "bg-accent/10 text-accent-dark" : "text-ink-soft"
                       } ${isNew ? "tutorial-flash" : ""}`}
                     >
-                      <span>
+                      <span className="truncate">
                         {i + 1}. {voter.name}
-                        {isMe ? " (나)" : ""}
                       </span>
-                      <span className="text-xs text-ink-soft">{voter.time}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-ink-soft">{voter.time}</span>
                     </li>
                   );
                 })}

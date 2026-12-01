@@ -45,7 +45,18 @@ export function TutorialLauncher({
   const [index, setIndex] = useState(0);
   const [run, setRun] = useState(0);
   const [lastAction, setLastAction] = useState<{ action: string; seq: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // 연습 화면이 떠 있는 동안 뒤 페이지가 같이 스크롤되지 않게 막는다
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
 
   const emit = useCallback<Emit>((action) => {
     setLastAction((prev) => ({ action, seq: (prev?.seq ?? 0) + 1 }));
@@ -112,18 +123,30 @@ export function TutorialLauncher({
       </ConfirmDialog>
 
       {open && (
-        <div ref={containerRef} className="fixed inset-0 z-50 overflow-y-auto bg-cream">
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-paper px-4 py-2">
-            <span className="text-sm text-ink">
-              <span className="mr-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-paper">연습 모드</span>
-              {title}
-            </span>
-            <span className="text-[11px] text-ink-soft">실제 데이터에는 영향이 없어요</span>
+        <div ref={scrollRef} className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-cream">
+          <div
+            data-tour-header
+            className="sticky top-0 z-10 border-b border-line bg-paper pt-[env(safe-area-inset-top)]"
+          >
+            <div className="flex min-h-12 items-center justify-between gap-2 px-4 py-2">
+              <span className="text-sm text-ink">
+                <span className="mr-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-paper">연습 모드</span>
+                {title}
+              </span>
+              <span className="text-right text-[11px] text-ink-soft">실제 데이터에는 영향이 없어요</span>
+            </div>
           </div>
-          <div key={run} className="mx-auto max-w-2xl px-4 pb-72 pt-6">
-            {renderSandbox(emit)}
+          <div ref={contentRef} className="relative mx-auto max-w-2xl px-4 pb-80 pt-6">
+            <div key={run}>{renderSandbox(emit)}</div>
+            <TutorialOverlay
+              scrollRef={scrollRef}
+              contentRef={contentRef}
+              steps={steps}
+              index={index}
+              onNext={next}
+              onExit={exit}
+            />
           </div>
-          <TutorialOverlay containerRef={containerRef} steps={steps} index={index} onNext={next} onExit={exit} />
         </div>
       )}
     </>

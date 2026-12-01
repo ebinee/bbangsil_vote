@@ -55,6 +55,8 @@
 6. **로그인은 최대한 간단하게.** 이름 + 학번 + 4자리 PIN만으로 등록/로그인한다. 이메일 인증, 외부 OAuth 없음. 가입 시 학기 선택 같은 추가 입력은 없음 — 학기 배정은 가입 이후 관리자가 처리한다. PIN 분실 시 본인 재발급 절차 없이 관리자가 재설정한다.
 7. **세션은 쿠키로 오래 유지한다.** 로그인 성공 시 HttpOnly·Secure 쿠키로 세션 토큰을 내려주고, 서버는 `auth_session`에서 상태를 관리한다. 만료는 90일, 활동 시마다 슬라이딩 갱신하여 재로그인 빈도를 최소화한다. **프론트(Vercel)와 백엔드(Railway)가 서로 다른 도메인**이지만, 프론트가 Next.js rewrites로 백엔드를 서버사이드 프록시해서 브라우저 입장에선 항상 같은 origin만 본다 — 그래서 쿠키는 `SameSite=Lax; Secure`로 충분하다(과거엔 브라우저가 Railway를 직접 호출 + `SameSite=None`이었는데, iOS Safari 등의 third-party 쿠키 차단에 걸려 모바일 로그인이 끊기는 문제가 있어서 프록시 구조로 바꿨다 — 아래 "프론트 아키텍처 메모" 참고).
 8. **PIN 무차별 대입을 막는다.** 학번 단위로 연속 5회 실패 시 10분 잠금(`failed_pin_attempts`, `locked_until`). 잠금 해제와 PIN 재설정은 관리자 페이지에서만 가능하다.
+   - 학번별 잠금은 "흔한 PIN 하나를 여러 학번에 돌려보는" 공격을 못 막으므로 **IP별 실패 제한**도 둔다: 같은 IP에서 15분 안에 20번 틀리면 그 IP 로그인을 1시간 차단(`LoginThrottleService`, 메모리 보관 — 재배포 시 초기화). 동아리방 와이파이처럼 여러 명이 한 IP를 쓸 수 있어 관리자 화면 "로그인 차단" 탭에서 바로 풀 수 있다. 값은 `LOGIN_THROTTLE_MAX_FAILURES`/`_WINDOW_MINUTES`/`_BLOCK_MINUTES` 환경변수로 조정. 클라이언트 IP는 `X-Forwarded-For`의 **마지막** 값(Railway 엣지가 붙인 값, 위조 불가)으로 판단한다.
+   - **초기 PIN(학번 뒷 4자리)은 강제 변경.** 학번은 사실상 공개 정보라, 초기 PIN으로 로그인하면 `member.must_change_pin`이 켜지고 PIN을 바꾸기 전까지 서버가 `GET /auth/me`·`PATCH /account/pin` 외 모든 API를 403으로 막는다(UI만 막으면 쿠키로 API를 직접 부를 수 있어서 서버에서 막음). 새 PIN으로 학번 뒷자리는 쓸 수 없다. 관리자 PIN 재설정 후에도 같은 흐름.
 9. **학기가 지나면(또는 아직 배정되지 않았으면) 로그인 자체를 막는다.** `is_active` 수동 비활성화, 학기 미배정, 학기 만료는 모두 "로그인 차단"이라는 같은 효과로 취급한다. 신규 가입자는 관리자가 학기를 배정하기 전까지 로그인할 수 없다 — 이게 가입 절차를 짧게 유지하면서도 학기 단위 접근 제어를 관리자가 전적으로 통제하는 방법이다.
 
 ## API (초안)
@@ -77,6 +79,8 @@ POST   /admin/members/{id}/reset-pin            # PIN을 학번 뒷 4자리 기�
 POST   /admin/members/bulk-update               # 선택한 회원들에 활성/학기/역할/잠금해제를 한 번에 적용(하나라도 실패 시 전체 롤백)
 POST   /admin/members/bulk-reset-pin            # 선택한 회원들 PIN 일괄 재설정
 POST   /admin/members/bulk-delete               # 선택한 회원 삭제 — 그 회원의 투표/세션도 삭제, 감사로그는 남기고 작성자 연결만 끊음
+GET    /admin/login-blocks                      # IP별 로그인 실패/차단 현황
+DELETE /admin/login-blocks?ip=...               # IP 차단 해제(실패 기록도 삭제, 감사로그 남김)
 GET    /admin/terms                             # 학기 목록
 POST   /admin/terms                             # 학기 생성
 GET    /admin/polls                             # 전체 투표 목록(미발행 포함)
@@ -324,6 +328,7 @@ API로 대신할 수 없음).
       FRONTEND_ORIGIN=(일단 아무 값, 3번에서 Vercel URL 나오면 다시 채움)
       ```
       (`PORT`는 Railway가 알아서 주입 — `application.yml`이 이미 `${PORT:${SERVER_PORT:8080}}`로 받게 되어 있음)
+      - **주의(성능):** `MYSQLHOST`는 내부망 주소(`mysql.railway.internal`)여야 한다. `MYSQL_PUBLIC_URL`/`*.proxy.rlwy.net` 공개 프록시 주소를 쓰거나 백엔드와 MySQL 서비스의 Region이 다르면 DB 왕복마다 수백 ms가 붙어 요청 하나가 수 초씩 걸린다(2026-12 실측: 쿼리 1개짜리 요청 ~1.2초). 두 서비스 모두 사용자와 가까운 같은 Region(Southeast Asia)에 둔다.
    4. 배포 후 Railway가 주는 공개 도메인(예: `club-signup-production.up.railway.app`)을 기록해 둔다.
 2. **Vercel — 프론트**
    1. Vercel에서 같은 GitHub 레포 Import → **Root Directory를 `frontend`**로 지정.

@@ -16,7 +16,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     ...init,
     credentials: "include",
     headers: {
-      "Content-Type": "application/json",
+      ...(init?.body != null ? { "Content-Type": "application/json" } : {}),
       ...(init?.headers ?? {}),
     },
   });

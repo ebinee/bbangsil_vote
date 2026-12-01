@@ -13,12 +13,15 @@ export function PollCancelButton({ poll }: { poll: PollResponse }) {
   const hasVotes = poll.items.some((item) => item.voters.length > 0);
 
   async function handleCancelPoll() {
-    if (!window.confirm(`"${poll.title}" 투표 전체를 취소할까요?`)) return;
+    if (!window.confirm(`"${poll.title}" 투표를 취소할까요?`)) return;
     setPending(true);
     setError(null);
     try {
       const request: UpdatePollRequest = { status: "CANCELLED" };
-      await apiFetch<PollResponse>(`/admin/polls/${poll.id}`, { method: "PATCH", body: JSON.stringify(request) });
+      await apiFetch<PollResponse>(`/admin/polls/${poll.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(request),
+      });
       await mutate("/admin/polls");
       await mutate("/polls");
     } catch (err) {
@@ -40,7 +43,10 @@ export function PollCancelButton({ poll }: { poll: PollResponse }) {
           투표 취소
         </button>
         {hasVotes && (
-          <HelpTip text="이미 투표한 사람이 있어서 전체 취소할 수 없어요. 개별 투표는 각 항목에서 취소할 수 있어요." align="right" />
+          <HelpTip
+            text="이미 투표한 사람이 있어서 전체 취소할 수 없어요. 개별 투표는 각 항목에서 취소할 수 있어요."
+            align="right"
+          />
         )}
       </span>
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
