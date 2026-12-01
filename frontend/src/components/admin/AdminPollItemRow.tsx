@@ -4,6 +4,7 @@ import { useState } from "react";
 import { mutate } from "swr";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { PollItemResponse } from "@/lib/types";
+import { DEFAULT_EMOJI } from "@/lib/emoji";
 
 export function AdminPollItemRow({ item }: { item: PollItemResponse }) {
   const [pending, setPending] = useState(false);
@@ -35,7 +36,7 @@ export function AdminPollItemRow({ item }: { item: PollItemResponse }) {
         {item.voters.map((voter) => (
           <li key={voter.position} className="flex items-center justify-between text-ink-soft">
             <span>
-              {voter.position}. {voter.displayName}
+              {voter.position}. {voter.emoji ?? DEFAULT_EMOJI} {voter.displayName}
             </span>
             {voter.voteId !== null && (
               <button

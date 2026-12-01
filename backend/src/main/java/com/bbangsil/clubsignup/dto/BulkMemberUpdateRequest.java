@@ -13,6 +13,6 @@ public record BulkMemberUpdateRequest(
         Boolean unlock) {
 
     public UpdateMemberRequest toUpdate() {
-        return new UpdateMemberRequest(active, termId, role, unlock);
+        return new UpdateMemberRequest(null, active, termId, role, unlock);
     }
 }

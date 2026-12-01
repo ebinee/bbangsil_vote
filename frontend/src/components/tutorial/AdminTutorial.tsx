@@ -234,7 +234,7 @@ export function AdminTutorial() {
   return (
     <TutorialLauncher
       storageKey={STORAGE_KEY}
-      title="회원 관리 해보기"
+      title="관리자 모드 연습"
       steps={STEPS}
       renderSandbox={(emit) => <PracticeMembers emit={emit} />}
     />

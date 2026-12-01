@@ -44,7 +44,10 @@ export function CreatePollForm() {
   const [closesAt, setClosesAt] = useState(() => defaultClosesAt(defaultOpensAt()));
   const [closesAtTouched, setClosesAtTouched] = useState(false);
   const [itemMode, setItemMode] = useState<ItemMode>("text");
-  const [items, setItems] = useState<ItemDraft[]>([{ label: "", itemDate: "" }]);
+  const [items, setItems] = useState<ItemDraft[]>([
+    { label: "", itemDate: "" },
+    { label: "", itemDate: "" },
+  ]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,7 +65,10 @@ export function CreatePollForm() {
 
   function handleItemModeChange(mode: ItemMode) {
     setItemMode(mode);
-    setItems([{ label: "", itemDate: "" }]);
+    setItems([
+      { label: "", itemDate: "" },
+      { label: "", itemDate: "" },
+    ]);
   }
 
   function updateItemLabel(index: number, label: string) {
@@ -92,7 +98,10 @@ export function CreatePollForm() {
     setClosesAt(defaultClosesAt(nextOpensAt));
     setClosesAtTouched(false);
     setItemMode("text");
-    setItems([{ label: "", itemDate: "" }]);
+    setItems([
+      { label: "", itemDate: "" },
+      { label: "", itemDate: "" },
+    ]);
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -106,8 +115,8 @@ export function CreatePollForm() {
             .filter((item) => item.itemDate.length > 0)
             .map((item) => ({ label: item.label, itemDate: item.itemDate }));
 
-    if (title.trim().length === 0 || cleanItems.length === 0 || !opensAt || !closesAt) {
-      setError("제목, 발행/마감 시각, 항목을 1개 이상 입력하세요");
+    if (title.trim().length === 0 || cleanItems.length < 2 || !opensAt || !closesAt) {
+      setError("제목, 발행/마감 시각을 입력하고 항목을 2개 이상 입력하세요");
       return;
     }
 
@@ -164,6 +173,7 @@ export function CreatePollForm() {
             type="datetime-local"
             value={opensAt}
             onChange={(e) => handleOpensAtChange(e.target.value)}
+            onClick={(e) => e.currentTarget.showPicker?.()}
             className="w-full rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
           />
         </div>
@@ -173,6 +183,7 @@ export function CreatePollForm() {
             type="datetime-local"
             value={closesAt}
             onChange={(e) => handleClosesAtChange(e.target.value)}
+            onClick={(e) => e.currentTarget.showPicker?.()}
             className="w-full rounded-md border border-line px-3 py-2 focus:border-accent focus:outline-none"
           />
         </div>
@@ -221,7 +232,7 @@ export function CreatePollForm() {
               <button
                 type="button"
                 onClick={() => removeItemRow(index)}
-                disabled={items.length <= 1}
+                disabled={items.length <= 2}
                 className="rounded-md border border-line px-2 text-xs text-ink-soft hover:bg-cream disabled:opacity-30"
               >
                 삭제

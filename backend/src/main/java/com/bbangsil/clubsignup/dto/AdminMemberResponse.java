@@ -7,6 +7,7 @@ public record AdminMemberResponse(
         Long id,
         String name,
         String studentId,
+        String emoji,
         MemberRole role,
         boolean active,
         int failedPinAttempts,

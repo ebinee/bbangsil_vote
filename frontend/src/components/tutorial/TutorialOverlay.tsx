@@ -50,6 +50,10 @@ export function TutorialOverlay({
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const [nudge, setNudge] = useState(0);
   const rectRef = useRef<Rect | null>(null);
+  // 실제로 스크롤을 따라가는 중(매 프레임 측정)엔 CSS 전환을 끄고(목표가 계속
+  // 움직이는데 전환까지 겹치면 쫓아가다 덜컹거린다), 스크롤 없이 단계만 바뀐
+  // 경우엔 켜서 이전 위치에서 새 위치로 부드럽게 슬라이드하게 한다.
+  const [tracking, setTracking] = useState(false);
 
   // 단계가 바뀌면 대상 요소를 화면 가운데로 스크롤
   useLayoutEffect(() => {
@@ -58,10 +62,16 @@ export function TutorialOverlay({
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [containerRef, step.target]);
 
-  // 스크롤/애니메이션 중에도 구멍과 말풍선이 따라가도록 매 프레임 위치를 확인한다
+  // 구멍/말풍선이 스크롤을 따라가도록 위치를 확인한다. 타겟이 이미 화면 안에
+  // 있어서 scrollIntoView가 실제로는 아무것도 움직이지 않는 단계도 많은데,
+  // 예전엔 그런 경우에도 무조건 0.5초 동안 매 프레임 getBoundingClientRect(강제
+  // 레이아웃 계산)를 돌려서 단계 전환마다 불필요하게 버벅였다. 이제는 실제로
+  // 스크롤 이벤트가 들어올 때만 프레임 단위 추적을 켠다 — 안 움직이면 최초
+  // 1회 측정 이후 추가 작업이 전혀 없다.
   useEffect(() => {
-    let frame = 0;
-    function tick() {
+    const container = containerRef.current;
+
+    function measure() {
       const el = step.target
         ? containerRef.current?.querySelector<HTMLElement>(`[data-tour="${step.target}"]`)
         : null;
@@ -80,10 +90,38 @@ export function TutorialOverlay({
         setRect(next);
       }
       setViewport((v) => (v.w === window.innerWidth && v.h === window.innerHeight ? v : { w: window.innerWidth, h: window.innerHeight }));
+    }
+
+    measure();
+
+    let frame = 0;
+    let trackUntil = 0; // 이 시각까지는 스크롤이 "진행 중"이라고 보고 매 프레임 측정한다
+    const SETTLE_MS = 150; // 마지막 스크롤 이벤트 이후 이만큼은 더 따라간다(관성/보정 스크롤 대비)
+
+    function tick(now: number) {
+      if (now >= trackUntil) {
+        frame = 0;
+        setTracking(false);
+        return;
+      }
+      measure();
       frame = requestAnimationFrame(tick);
     }
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+
+    function onScroll() {
+      setTracking(true);
+      trackUntil = performance.now() + SETTLE_MS;
+      if (!frame) frame = requestAnimationFrame(tick);
+    }
+
+    container?.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      container?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", measure);
+      setTracking(false); // 다음 단계는 항상 "전환 켜짐"으로 시작한다
+    };
   }, [containerRef, step.target]);
 
   useEffect(() => {
@@ -99,7 +137,13 @@ export function TutorialOverlay({
     setNudge((n) => n + 1);
   }
 
-  const dim = "fixed z-[60] bg-ink/55 transition-all duration-300 ease-out";
+  // 클릭을 막는 투명한 영역(구멍 바깥 4조각)과 실제로 눈에 보이는 어둡게 처리는
+  // 분리한다. 예전엔 어두운 배경 자체를 4조각으로 나눠 그렸는데, 조각 경계가
+  // 서브픽셀 반올림으로 살짝 어긋나면 화면에 가느다란 선이 보이는 문제가 있었다.
+  // 보이는 어둠은 구멍 요소 하나에 거대한 box-shadow를 둘러서(spotlight 기법)
+  // 이음새 없이 한 번에 그린다.
+  const catchClick = "fixed z-[60]";
+  const moveClass = tracking ? "" : "transition-all duration-300 ease-out";
   const hole = rect;
 
   const bubbleWidth = Math.min(BUBBLE_WIDTH, viewport.w - 32);
@@ -116,24 +160,34 @@ export function TutorialOverlay({
     <>
       {hole ? (
         <>
-          <div className={dim} style={{ top: 0, left: 0, right: 0, height: Math.max(0, hole.top) }} onClick={blockedClick} />
-          <div className={dim} style={{ top: hole.top + hole.height, left: 0, right: 0, bottom: 0 }} onClick={blockedClick} />
-          <div className={dim} style={{ top: hole.top, left: 0, width: Math.max(0, hole.left), height: hole.height }} onClick={blockedClick} />
-          <div className={dim} style={{ top: hole.top, left: hole.left + hole.width, right: 0, height: hole.height }} onClick={blockedClick} />
+          <div className={catchClick} style={{ top: 0, left: 0, right: 0, height: Math.max(0, hole.top) }} onClick={blockedClick} />
+          <div className={catchClick} style={{ top: hole.top + hole.height, left: 0, right: 0, bottom: 0 }} onClick={blockedClick} />
+          <div className={catchClick} style={{ top: hole.top, left: 0, width: Math.max(0, hole.left), height: hole.height }} onClick={blockedClick} />
+          <div className={catchClick} style={{ top: hole.top, left: hole.left + hole.width, right: 0, height: hole.height }} onClick={blockedClick} />
           <div
-            className="pointer-events-none fixed z-[61] rounded-xl ring-4 ring-accent/80 transition-all duration-300 ease-out tutorial-pulse"
+            className={`pointer-events-none fixed z-[59] rounded-xl ${moveClass}`}
+            style={{
+              top: hole.top,
+              left: hole.left,
+              width: hole.width,
+              height: hole.height,
+              boxShadow: "0 0 0 9999px rgb(46 27 18 / 0.55)",
+            }}
+          />
+          <div
+            className={`pointer-events-none fixed z-[61] rounded-xl ring-4 ring-accent/80 tutorial-pulse ${moveClass}`}
             style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height }}
           />
         </>
       ) : (
-        <div className="fixed inset-0 z-[60] bg-ink/55" onClick={blockedClick} />
+        <div className="fixed inset-0 z-[60] bg-ink/55 tutorial-pop" onClick={blockedClick} />
       )}
 
       <div
         key={`${index}-${nudge}`}
         role="dialog"
         aria-live="polite"
-        className={`fixed z-[70] rounded-2xl border border-accent/30 bg-paper p-4 shadow-2xl transition-all duration-300 ease-out ${
+        className={`fixed z-[70] rounded-2xl border border-accent/30 bg-paper p-4 shadow-2xl ${
           nudge > 0 ? "tutorial-shake" : "tutorial-pop"
         }`}
         style={{ ...bubbleStyle, width: bubbleWidth }}

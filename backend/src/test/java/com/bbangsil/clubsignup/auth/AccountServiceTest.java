@@ -53,13 +53,20 @@ class AccountServiceTest {
     }
 
     @Test
-    void changeName_trimsAndReturnsUpdatedProfile() {
+    void changeEmoji_trimsAndReturnsUpdatedProfile() {
         Member m = member("acct-1001", "1234");
 
-        MeResponse res = accountService.changeName(m.getId(), "  새이름  ");
+        MeResponse res = accountService.changeEmoji(m.getId(), "  🥐  ");
 
-        assertThat(res.name()).isEqualTo("새이름");
-        assertThat(memberRepository.findById(m.getId()).orElseThrow().getName()).isEqualTo("새이름");
+        assertThat(res.emoji()).isEqualTo("🥐");
+        assertThat(memberRepository.findById(m.getId()).orElseThrow().getDisplayEmoji()).isEqualTo("🥐");
+    }
+
+    @Test
+    void displayEmoji_defaultsToBreadWhenUnset() {
+        Member m = member("acct-1004", "1234");
+
+        assertThat(memberRepository.findById(m.getId()).orElseThrow().getDisplayEmoji()).isEqualTo(Member.DEFAULT_EMOJI);
     }
 
     @Test

@@ -6,6 +6,7 @@ export interface VoterSummary {
   voteId: number | null;
   memberId: number | null;
   displayName: string;
+  emoji: string | null;
   position: number;
   createdAt: string;
 }
@@ -37,6 +38,7 @@ export interface MeResponse {
   name: string;
   studentId: string;
   role: MemberRole;
+  emoji: string;
 }
 
 export interface LoginResponse {
@@ -45,8 +47,8 @@ export interface LoginResponse {
   role: MemberRole;
 }
 
-export interface ChangeNameRequest {
-  name: string;
+export interface ChangeEmojiRequest {
+  emoji: string;
 }
 
 export interface ChangePinRequest {
@@ -88,6 +90,7 @@ export interface AdminMemberResponse {
   id: number;
   name: string;
   studentId: string;
+  emoji: string;
   role: MemberRole;
   active: boolean;
   failedPinAttempts: number;
@@ -98,6 +101,7 @@ export interface AdminMemberResponse {
 }
 
 export interface UpdateMemberRequest {
+  name?: string;
   active?: boolean;
   termId?: number;
   role?: MemberRole;
@@ -133,6 +137,26 @@ export interface BulkMemberImportRequest {
   csv: string;
   hasHeader: boolean;
   termId: number;
+  reassignExisting?: boolean;
+}
+
+export interface MemberImportPreviewRequest {
+  csv: string;
+  hasHeader: boolean;
+}
+
+export interface MemberImportPreviewRow {
+  rowNumber: number;
+  studentId: string | null;
+  name: string | null;
+  existing: boolean;
+  existingName: string | null;
+  existingTermName: string | null;
+}
+
+export interface MemberImportPreviewResult {
+  totalRows: number;
+  rows: MemberImportPreviewRow[];
 }
 
 export interface MemberImportRowResult {
@@ -146,6 +170,7 @@ export interface MemberImportResult {
   totalRows: number;
   created: number;
   skipped: number;
+  reassigned: number;
   rows: MemberImportRowResult[];
 }
 

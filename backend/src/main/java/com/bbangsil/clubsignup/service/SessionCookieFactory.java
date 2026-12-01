@@ -21,10 +21,10 @@ public class SessionCookieFactory {
     }
 
     private ResponseCookie.ResponseCookieBuilder baseBuilder(String value) {
-        ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(sessionProperties.getCookieName(), value)
+        return ResponseCookie.from(sessionProperties.getCookieName(), value)
                 .httpOnly(true)
                 .path("/")
-                .secure(sessionProperties.isCrossSite());
-        return builder.sameSite(sessionProperties.isCrossSite() ? "None" : "Lax");
+                .sameSite("Lax")
+                .secure(sessionProperties.isSecureCookie());
     }
 }

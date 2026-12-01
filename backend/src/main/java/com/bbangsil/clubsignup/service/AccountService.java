@@ -33,13 +33,19 @@ public class AccountService {
     private final Clock clock;
 
     @Transactional
-    public MeResponse changeName(Long memberId, String newName) {
+    public MeResponse changeEmoji(Long memberId, String newEmoji) {
         Member member = findMember(memberId);
-        String oldName = member.getName();
-        member.changeName(newName.trim());
+        String oldEmoji = member.getDisplayEmoji();
+        member.changeEmoji(newEmoji.trim());
         auditLogRepository.save(AuditLog.of(
-                member, "NAME_CHANGED", "member:" + member.getStudentId() + " " + oldName + " -> " + member.getName()));
-        return new MeResponse(member.getId(), member.getName(), member.getStudentId(), member.getRole());
+                member,
+                "EMOJI_CHANGED",
+                "member:" + member.getStudentId() + " " + oldEmoji + " -> " + member.getDisplayEmoji()));
+        return toMeResponse(member);
+    }
+
+    private MeResponse toMeResponse(Member member) {
+        return new MeResponse(member.getId(), member.getName(), member.getStudentId(), member.getRole(), member.getDisplayEmoji());
     }
 
     /**

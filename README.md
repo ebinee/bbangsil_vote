@@ -53,7 +53,7 @@
 4. **응답에 결과를 담는다.** 투표 응답에 `position`(몇 번째로 투표했는지, 참고용)을 즉시 반환한다.
 5. **모든 변경은 audit_log에 남긴다.** 분쟁 시 근거가 된다.
 6. **로그인은 최대한 간단하게.** 이름 + 학번 + 4자리 PIN만으로 등록/로그인한다. 이메일 인증, 외부 OAuth 없음. 가입 시 학기 선택 같은 추가 입력은 없음 — 학기 배정은 가입 이후 관리자가 처리한다. PIN 분실 시 본인 재발급 절차 없이 관리자가 재설정한다.
-7. **세션은 쿠키로 오래 유지한다.** 로그인 성공 시 HttpOnly·Secure 쿠키로 세션 토큰을 내려주고, 서버는 `auth_session`에서 상태를 관리한다. 만료는 90일, 활동 시마다 슬라이딩 갱신하여 재로그인 빈도를 최소화한다. **프론트(Vercel)와 백엔드(Railway)가 서로 다른 도메인이라 크로스 도메인 쿠키**가 된다 — `SameSite=None; Secure`로 설정하고, 서버 CORS 설정에서 프론트 도메인만 `Access-Control-Allow-Origin` + `Access-Control-Allow-Credentials: true`로 허용한다(와일드카드 금지).
+7. **세션은 쿠키로 오래 유지한다.** 로그인 성공 시 HttpOnly·Secure 쿠키로 세션 토큰을 내려주고, 서버는 `auth_session`에서 상태를 관리한다. 만료는 90일, 활동 시마다 슬라이딩 갱신하여 재로그인 빈도를 최소화한다. **프론트(Vercel)와 백엔드(Railway)가 서로 다른 도메인**이지만, 프론트가 Next.js rewrites로 백엔드를 서버사이드 프록시해서 브라우저 입장에선 항상 같은 origin만 본다 — 그래서 쿠키는 `SameSite=Lax; Secure`로 충분하다(과거엔 브라우저가 Railway를 직접 호출 + `SameSite=None`이었는데, iOS Safari 등의 third-party 쿠키 차단에 걸려 모바일 로그인이 끊기는 문제가 있어서 프록시 구조로 바꿨다 — 아래 "프론트 아키텍처 메모" 참고).
 8. **PIN 무차별 대입을 막는다.** 학번 단위로 연속 5회 실패 시 10분 잠금(`failed_pin_attempts`, `locked_until`). 잠금 해제와 PIN 재설정은 관리자 페이지에서만 가능하다.
 9. **학기가 지나면(또는 아직 배정되지 않았으면) 로그인 자체를 막는다.** `is_active` 수동 비활성화, 학기 미배정, 학기 만료는 모두 "로그인 차단"이라는 같은 효과로 취급한다. 신규 가입자는 관리자가 학기를 배정하기 전까지 로그인할 수 없다 — 이게 가입 절차를 짧게 유지하면서도 학기 단위 접근 제어를 관리자가 전적으로 통제하는 방법이다.
 
@@ -64,14 +64,14 @@
 ```
 POST   /auth/login                              # 학번+PIN 로그인, 세션 쿠키 발급
 POST   /auth/logout                             # 멱등 — 쿠키 없거나 이미 만료돼도 204
-GET    /auth/me                                 # 내 정보(id/name/studentId/role) — 프론트가 로그인 상태 확인용
-PATCH  /account/name                            # 본인 이름 변경
+GET    /auth/me                                 # 내 정보(id/name/studentId/role/emoji) — 프론트가 로그인 상태 확인용
+PATCH  /account/emoji                           # 본인 이모지 변경(이름 옆에 표시됨, 기본값 🍞) — 이름은 본인이 못 바꾸고 관리자만 바꿀 수 있음
 PATCH  /account/pin                             # 본인 PIN 변경(현재 PIN 확인, 틀리면 로그인과 같은 5회/10분 잠금에 합산, 성공 시 다른 기기 세션 로그아웃)
 GET    /polls                                   # 발행된(opens_at 도달) 투표 목록 + 항목별 참여자 목록
 POST   /polls/{pollId}/items/{itemId}/vote      # 투표 (몇 번째인지 position 반환, 본인만 — memberId는 세션에서 가져옴)
 DELETE /polls/{pollId}/items/{itemId}/vote      # 본인 투표 취소 (해당 항목만 삭제, 다른 항목엔 영향 없음)
 GET    /admin/members                           # 회원 목록, 잠금/활성/학기 상태 확인
-PATCH  /admin/members/{id}                      # 활성화/잠금 해제/역할/학기 배정 변경 — 가입 후 관리자가 이걸로 학기를 배정해야 로그인 가능
+PATCH  /admin/members/{id}                      # 이름/활성화/잠금 해제/역할/학기 배정 변경 — 가입 후 관리자가 이걸로 학기를 배정해야 로그인 가능. 이름은 투표 참여자 목록에 쓰이는 걸 관리자가 직접 관리하려고 본인 변경이 아니라 여기로 뺌
 POST   /admin/members/bulk-import               # 이름,학번 CSV 텍스트로 회원 일괄 등록
 POST   /admin/members/{id}/reset-pin            # PIN을 학번 뒷 4자리 기본값으로 재설정 + 잠금 해제
 POST   /admin/members/bulk-update               # 선택한 회원들에 활성/학기/역할/잠금해제를 한 번에 적용(하나라도 실패 시 전체 롤백)
@@ -94,7 +94,7 @@ GET    /healthz
 
 - 요청: `{ "csv": "이름,학번\n...", "hasHeader": true, "termId": 1 }` — 엑셀에서 CSV로 내보낸 텍스트를 그대로 붙여넣으면 된다. 한 줄에 `이름,학번`. 전화번호 같은 개인정보는 받지 않는다.
 - **PIN 기본값**: 학번 뒷 4자리를 PIN으로 사용한다(숫자만 추출 후 뒤에서 4자리). 관리자는 이 규칙만 공지하면 되고, 서버는 생성된 PIN 평문을 응답에 담지 않는다(바로 bcrypt 해시로 저장).
-- 이미 등록된 학번은 해당 줄만 건너뛰고(스킵) 나머지는 계속 등록한다. 응답에 줄 번호별 성공/건너뜀 결과가 담긴다.
+- 이미 등록된 학번이 CSV에 섞여 있으면, 실제로 등록하기 전에 `POST /admin/members/bulk-import/preview`로 먼저 겹치는 회원(이름/현재 학기)을 보여주고 "이 학기로 재배정할지" 확인받는다(프론트 `BulkImportForm`). 재배정을 선택하면(`reassignExisting: true`) 그 회원의 학기를 이번 CSV의 학기로 바꾸고, 선택하지 않으면 그 줄만 건너뛰고(스킵) 나머지는 계속 등록한다. 응답에 줄 번호별 성공/건너뜀/재배정 결과가 담긴다.
 - 학기(`termId`)는 요청 1건 전체에 공통으로 적용된다(업로드 1번 = 한 학기 배정). 학생마다 다른 학기를 섞어 넣고 싶으면 CSV를 학기별로 나눠서 여러 번 업로드한다.
 
 ### 로그인/세션 (2단계)
@@ -103,7 +103,7 @@ GET    /healthz
   인터셉터는 매 요청마다 `member.canLogIn(now)`을 다시 확인한다 — 관리자가 비활성화하거나 학기가 끝나면 **이미 로그인된 세션도 다음 요청부터 즉시 막힌다**(로그아웃/재로그인 없이).
 - 세션 쿠키는 매 요청마다 갱신하지 않는다. `app.session.slide-threshold-hours`(기본 24시간)보다 조용했을 때만 DB write + `Set-Cookie`를 다시 보낸다 — 투표 중 3초 폴링으로 매번 쓰기를 하면 낭비가 커서 스로틀링함.
 - `/auth/login`, `/auth/logout`, `/healthz`, `/error`는 인터셉터 제외 대상이다. **`/error`를 빼먹으면 Spring Boot가 404/405를 내부적으로 `/error`로 포워드할 때 인터셉터가 그걸 다시 가로채서 전부 401로 덮어써 버린다** — 실제로 겪은 회귀라 `SessionInterceptorTest`에 회귀 테스트로 남겨둠. 같은 이유로 정적 리소스 핸들러도 꺼뒀다(`spring.web.resources.add-mappings: false` — 순수 JSON API라 정적 파일을 서빙할 일이 없고, 꺼두지 않으면 `/**`에 걸린 인터셉터가 존재하지 않는 경로에도 붙어서 404 대신 401을 내보낸다).
-- 쿠키 속성(`Secure`/`SameSite`)은 환경변수로 전환한다: `SESSION_CROSS_SITE=false`(기본, 로컬 개발 — `http://localhost`에서는 `Secure` 쿠키를 브라우저가 버리므로 `SameSite=Lax`+non-secure)/`true`(운영, Vercel↔Railway 크로스 도메인 — `SameSite=None; Secure`). CORS 허용 origin은 `FRONTEND_ORIGIN`(기본 `http://localhost:3000`).
+- 쿠키 속성 중 `Secure`만 환경변수로 전환한다: `SESSION_SECURE_COOKIE=false`(기본, 로컬 개발 — `http://localhost`에서는 `Secure` 쿠키를 브라우저가 버림)/`true`(운영, `https`). `SameSite`는 항상 `Lax`다 — 브라우저는 프론트 origin의 `/api/*`만 호출하고 Next.js rewrites가 서버사이드로 백엔드에 중계하므로 쿠키가 1st-party이기 때문. CORS 허용 origin은 `FRONTEND_ORIGIN`(기본 `http://localhost:3000`, 브라우저가 백엔드를 직접 호출하는 경로는 없지만 안전망으로 유지).
 - **최초 관리자 계정은 환경변수로 만든다.** 회원가입 API가 없고 회원 관리 API는 ADMIN 전용이라(닭과 달걀) 첫 관리자만 따로 만든다. 서버 환경변수에 아래를 넣고 한 번 재시작하면 된다(`AdminBootstrapRunner`):
   ```
   BOOTSTRAP_ADMIN_NAME=홍길동
@@ -174,16 +174,22 @@ GET    /healthz
 ```
 
 ### 프론트 아키텍처 메모
-- **인증이 필요한 화면은 전부 클라이언트 컴포넌트에서 직접 fetch한다.** 세션 쿠키가 Railway
-  도메인 전용이라 Vercel의 서버 컴포넌트/미들웨어는 애초에 그 쿠키를 볼 수 없다(크로스 도메인이라
-  브라우저만 들고 있음) — 그래서 라우트 보호도 미들웨어가 아니라 `(protected)/layout.tsx`에서
-  `useAuth()`로 처리한다. `next.config.ts`의 `experimental.instantInsights.validationLevel: "manual-warning"`도
+- **브라우저는 백엔드를 직접 호출하지 않는다.** `apiFetch`는 항상 같은 origin의 `/api/*`를 부르고,
+  `next.config.ts`의 `rewrites()`가 그 요청을 서버사이드로 `BACKEND_ORIGIN`(Railway)에 중계한다.
+  브라우저 입장에선 쿠키가 항상 프론트 origin의 1st-party 쿠키라 iOS Safari 등의 third-party
+  쿠키 차단에 걸리지 않는다(과거엔 브라우저가 Railway를 직접 호출해서 모바일 로그인이 끊기는
+  문제가 있었다).
+- **인증이 필요한 화면은 전부 클라이언트 컴포넌트에서 직접 fetch한다.** 서버 사이드 프록시를 거치긴
+  하지만 로그인 상태 자체는 Next.js 서버 컴포넌트/미들웨어가 들고 있는 게 아니라 브라우저의 SWR
+  캐시로만 관리하므로, 라우트 보호도 미들웨어가 아니라 `(protected)/layout.tsx`에서 `useAuth()`로
+  처리한다. `next.config.ts`의 `experimental.instantInsights.validationLevel: "manual-warning"`도
   같은 이유 — 이 앱은 거의 모든 라우트가 Cache Components의 "instant navigation" 대상이 될 수
   없어서, 명시적으로 opt-in한 세그먼트만 검증하도록 기본값을 바꿔뒀다.
 - **로그인 상태 공유는 SWR 캐시 자체를 스토어로 쓴다.** 별도 Context 없이 `useAuth()`(`useSWR('/auth/me', ...)`)를
   아무 데서나 불러도 같은 캐시를 본다.
-- 로컬 개발 시 `.env.local`에 `NEXT_PUBLIC_API_BASE_URL`(기본 `http://localhost:8080`) 필요 —
-  `.env.local.example` 참고.
+- 로컬 개발 시 `.env.local`에 `BACKEND_ORIGIN`(기본 `http://localhost:8080`) 필요 —
+  `.env.local.example` 참고. 브라우저에 노출될 필요가 없어서 `NEXT_PUBLIC_` 접두사를 쓰지 않는다
+  (next.config.ts의 rewrites는 서버에서만 평가됨).
 - **관리자 화면(`(admin)/admin/`)**: `(admin)/layout.tsx`에서 `useAuth().user.role === 'ADMIN'`을
   확인하고 아니면 `/`로 리다이렉트. 투표 참여자 목록의 `VoterSummary.voteId`는 관리자 조회일 때만
   채워지므로(회원용 공개 조회는 항상 `null`), 수동 투표 취소 버튼은 관리자 화면에서만 뜬다. 관리자
@@ -197,7 +203,7 @@ GET    /healthz
 mysql -u root -p < backend/scripts/init-db.sql
 
 # 2. 애플리케이션 실행 (backend/ 디렉토리에서, MySQL 접속 정보는 환경변수로 주입)
-# FRONTEND_ORIGIN/SESSION_CROSS_SITE는 생략하면 로컬 개발 기본값(localhost:3000, non-secure 쿠키) 사용
+# FRONTEND_ORIGIN/SESSION_SECURE_COOKIE는 생략하면 로컬 개발 기본값(localhost:3000, non-secure 쿠키) 사용
 cd backend
 DB_USERNAME=club_signup_app DB_PASSWORD=club_signup_local_dev ./gradlew bootRun
 
@@ -255,7 +261,7 @@ npm run dev   # http://localhost:3000
 - 새 기능에는 JUnit 테스트를 같이 작성한다. 동시성 관련 변경은 concurrency 패키지의 테스트를 반드시 통과해야 한다.
 - 시크릿은 코드에 넣지 않고 환경변수로만 다룬다.
 - PIN은 BCrypt 해시로만 저장한다. 평문 PIN을 로그/응답에 남기지 않는다.
-- 세션 쿠키 속성(`Secure`/`SameSite`)은 `SESSION_CROSS_SITE` 환경변수로 전환한다(로컬=false=Lax/non-secure, 운영=true=None/Secure — Vercel↔Railway 크로스 도메인). 하드코딩하지 않는다. 만료·슬라이딩 갱신 로직은 `SessionService`/`SessionCookieFactory`에 둔다.
+- 세션 쿠키의 `Secure` 속성은 `SESSION_SECURE_COOKIE` 환경변수로 전환한다(로컬=false, 운영=true). `SameSite`는 항상 `Lax`로 고정한다 — 브라우저가 Next.js rewrites를 거쳐 같은 origin만 호출하므로 크로스 사이트 쿠키가 필요 없다. 하드코딩하지 않는다. 만료·슬라이딩 갱신 로직은 `SessionService`/`SessionCookieFactory`에 둔다.
 - 회원가입 API는 없다. 회원은 관리자가 CSV 일괄 등록으로만 만들고, 첫 관리자만 `BOOTSTRAP_ADMIN_*` 환경변수로 만든다.
 - 로그인 허용 조건은 `member.is_active AND member.term_id IS NOT NULL AND now in [term.start_date, term.end_date]`를 모두 확인한다(`Member.canLogIn`). **로그인 시점뿐 아니라 매 요청마다**(`SessionInterceptor`) 다시 확인해서, 관리자가 비활성화하거나 학기가 끝나면 이미 로그인된 세션도 바로 끊긴다.
 - `SessionInterceptor`처럼 `/**`에 전역으로 거는 인터셉터를 추가/수정할 때는 `/error`를 반드시 exclude 패턴에 포함한다. 빠뜨리면 Spring Boot의 내부 404/405 → `/error` 포워드까지 가로채서 전부 401로 바뀐다(`SessionInterceptorTest`에 회귀 테스트 있음). `spring.web.resources.add-mappings: false`도 같은 이유로 유지한다(정적 리소스 핸들러가 `/**`를 먹어서 존재하지 않는 경로가 404 대신 401이 됨).
@@ -295,8 +301,9 @@ npm run dev   # http://localhost:3000
 - **프론트: Vercel** — `frontend/`를 Root Directory로 지정, GitHub 연결만 하면 push 시 자동 배포·HTTPS·커스텀 도메인까지 자동.
 - **백엔드+DB: Railway** — `backend/`를 Root Directory로 지정(`backend/Dockerfile`로 빌드), MySQL은 Railway 관리형 플러그인 사용. Hobby 플랜($5/월 기본 + 사용량)이면 이 규모(상시 저트래픽, 투표 시점에만 150명 내외 버스트)엔 충분. 서버 OS 패치·보안 업데이트를 관리자가 직접 할 필요가 없다는 게 이 조합을 고른 핵심 이유 — 내년 운영진이 서버 지식이 없어도 git push만으로 운영 가능.
 - 비용은 당분간 본인이 부담(동아리 서버비 청구 전까지).
-- CORS: 백엔드에서 프론트 도메인 **하나만** 명시적으로 허용(`WebConfig.addCorsMappings` — `allowedOrigins`가 문자열 하나라 복수 도메인 불가). Vercel 프리뷰 배포(PR마다 생기는 임의 도메인)는 이 상태로는 API 호출이 CORS에서 막힌다 — 프로덕션 배포만 쓰고 프리뷰에서 API 연동 확인이 필요해지면 그때 `allowedOrigins`를 리스트로 바꾼다.
-- 쿠키: `SESSION_CROSS_SITE=true`로 켜면 `SameSite=None; Secure`가 된다(로컬 개발 기본값은 `false`).
+- 브라우저↔백엔드는 항상 프론트 origin을 거친다: Vercel의 `BACKEND_ORIGIN` 환경변수로 Next.js rewrites가 `/api/*`를 Railway로 서버사이드 중계한다. 그래서 (a) 세션 쿠키가 브라우저 입장에서 1st-party가 되어 iOS Safari 등의 third-party 쿠키 차단을 피하고, (b) 브라우저가 Railway를 직접 호출하는 경로가 없다.
+- CORS: 백엔드에서 프론트 도메인 **하나만** 명시적으로 허용(`WebConfig.addCorsMappings` — `allowedOrigins`가 문자열 하나라 복수 도메인 불가). 위 프록시 구조에서는 브라우저가 Railway를 직접 호출하지 않아 실제로는 거의 안 타지만, 안전망으로 유지한다. Vercel 프리뷰 배포(PR마다 생기는 임의 도메인)에서 API 연동을 확인하려면 `allowedOrigins`를 리스트로 바꾸고 프리뷰 쪽 `BACKEND_ORIGIN`도 맞춰줘야 한다.
+- 쿠키: `SESSION_SECURE_COOKIE=true`로 켜면 `Secure`가 붙는다(로컬 개발 기본값은 `false`). `SameSite`는 항상 `Lax`다.
 - 백업: Railway MySQL 백업 기능 + 주기적으로 `mysqldump`를 별도 저장소(Google Drive 등)에도 복제. 복구 절차를 한 번 직접 테스트해 둔다. 자동화(GitHub Actions 스케줄 등)는 아직 안 함 — 저장 위치가 정해지면 추가.
 - CI: `.github/workflows/ci.yml` — PR/main push마다 백엔드 테스트(MySQL 서비스 컨테이너)와 프론트 빌드/린트를 돌린다. 실제 배포 트리거는 Railway/Vercel의 GitHub 연동이 각자 담당(이 워크플로우는 순수 테스트 게이트, 배포는 안 함).
 
@@ -313,17 +320,17 @@ API로 대신할 수 없음).
       DB_URL=jdbc:mysql://${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
       DB_USERNAME=${{MySQL.MYSQLUSER}}
       DB_PASSWORD=${{MySQL.MYSQLPASSWORD}}
-      SESSION_CROSS_SITE=true
+      SESSION_SECURE_COOKIE=true
       FRONTEND_ORIGIN=(일단 아무 값, 3번에서 Vercel URL 나오면 다시 채움)
       ```
       (`PORT`는 Railway가 알아서 주입 — `application.yml`이 이미 `${PORT:${SERVER_PORT:8080}}`로 받게 되어 있음)
    4. 배포 후 Railway가 주는 공개 도메인(예: `club-signup-production.up.railway.app`)을 기록해 둔다.
 2. **Vercel — 프론트**
    1. Vercel에서 같은 GitHub 레포 Import → **Root Directory를 `frontend`**로 지정.
-   2. 환경변수 `NEXT_PUBLIC_API_BASE_URL`에 1번에서 기록한 Railway 도메인(`https://...`)을 설정.
+   2. 환경변수 `BACKEND_ORIGIN`에 1번에서 기록한 Railway 도메인(`https://...`, 끝에 슬래시 없이)을 설정. `NEXT_PUBLIC_` 접두사를 붙이지 않는다 — 브라우저에 노출되지 않고 Vercel 서버에서 rewrites가 쓴다.
    3. 배포 후 Vercel이 주는 프로덕션 도메인을 기록.
 3. **Railway로 돌아가서 FRONTEND_ORIGIN 갱신**
-   - 2번에서 받은 Vercel 도메인(`https://...`)을 Railway 백엔드 서비스의 `FRONTEND_ORIGIN`에 설정하고 재배포.
+   - 2번에서 받은 Vercel 도메인(`https://...`)을 Railway 백엔드 서비스의 `FRONTEND_ORIGIN`에 설정하고 재배포(브라우저가 Railway를 직접 호출하는 경로는 없지만, CORS 안전망 값이라 맞춰둔다).
 4. **최초 관리자 생성** — 학기를 하나 만든 뒤(Railway MySQL에서 `INSERT INTO term ...`) 백엔드 서비스에 `BOOTSTRAP_ADMIN_NAME`/`BOOTSTRAP_ADMIN_STUDENT_ID`/`BOOTSTRAP_ADMIN_PIN`을 넣고 재배포한다. 로그에 "최초 관리자 생성 완료"가 뜨면 세 변수를 지운다(README 상단 "최초 관리자 계정은 환경변수로" 참고). 이미 관리자가 있는 운영 DB에서는 필요 없다.
 5. **배포 확인** — Vercel 도메인으로 접속 → 관리자 로그인 → 회원 CSV 등록 → 투표 생성 → 회원 계정으로 투표까지 한 번 실제로 해본다.
 

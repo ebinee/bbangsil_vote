@@ -5,6 +5,8 @@ import com.bbangsil.clubsignup.dto.BulkActionResult;
 import com.bbangsil.clubsignup.dto.BulkMemberIdsRequest;
 import com.bbangsil.clubsignup.dto.BulkMemberImportRequest;
 import com.bbangsil.clubsignup.dto.BulkMemberUpdateRequest;
+import com.bbangsil.clubsignup.dto.MemberImportPreviewRequest;
+import com.bbangsil.clubsignup.dto.MemberImportPreviewResult;
 import com.bbangsil.clubsignup.dto.MemberImportResult;
 import com.bbangsil.clubsignup.dto.UpdateMemberRequest;
 import com.bbangsil.clubsignup.service.MemberService;
@@ -39,7 +41,7 @@ public class AdminMemberController {
     public AdminMemberResponse updateMember(
             @RequestAttribute(SessionInterceptor.PRINCIPAL_ATTRIBUTE) SessionPrincipal principal,
             @PathVariable Long id,
-            @RequestBody UpdateMemberRequest request) {
+            @Valid @RequestBody UpdateMemberRequest request) {
         return memberService.updateMember(principal.memberId(), id, request);
     }
 
@@ -71,5 +73,10 @@ public class AdminMemberController {
     @PostMapping("/bulk-import")
     public MemberImportResult bulkImport(@Valid @RequestBody BulkMemberImportRequest request) {
         return memberService.bulkImport(request);
+    }
+
+    @PostMapping("/bulk-import/preview")
+    public MemberImportPreviewResult previewBulkImport(@Valid @RequestBody MemberImportPreviewRequest request) {
+        return memberService.previewImport(request.csv(), request.hasHeader());
     }
 }

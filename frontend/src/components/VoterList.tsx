@@ -1,4 +1,5 @@
 import type { VoterSummary } from "@/lib/types";
+import { DEFAULT_EMOJI } from "@/lib/emoji";
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
@@ -37,6 +38,7 @@ export function VoterList({ voters, myMemberId }: { voters: VoterSummary[]; myMe
             >
               <span className="truncate">
                 <span className="mr-1 tabular-nums text-ink-soft/70">{voter.position}.</span>
+                <span className="mr-1">{voter.emoji ?? DEFAULT_EMOJI}</span>
                 {voter.displayName}
                 {isMe ? " (나)" : ""}
               </span>

@@ -15,6 +15,8 @@ public interface VoteRepository extends JpaRepository<Vote, Long> {
 
     boolean existsByPollItem_Poll_IdAndMember_Id(Long pollId, Long memberId);
 
+    boolean existsByPollItem_Poll_Id(Long pollId);
+
     @Query("select v from Vote v join fetch v.member where v.pollItem.id = :pollItemId order by v.id asc")
     List<Vote> findWithMemberByPollItemIdOrderByIdAsc(@Param("pollItemId") Long pollItemId);
 

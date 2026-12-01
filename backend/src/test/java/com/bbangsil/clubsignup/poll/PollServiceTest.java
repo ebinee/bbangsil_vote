@@ -1,18 +1,22 @@
 package com.bbangsil.clubsignup.poll;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bbangsil.clubsignup.domain.member.Member;
 import com.bbangsil.clubsignup.domain.member.MemberRepository;
 import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.domain.poll.Poll;
 import com.bbangsil.clubsignup.domain.poll.PollRepository;
+import com.bbangsil.clubsignup.domain.poll.PollStatus;
 import com.bbangsil.clubsignup.domain.pollitem.PollItem;
 import com.bbangsil.clubsignup.domain.pollitem.PollItemRepository;
 import com.bbangsil.clubsignup.domain.vote.Vote;
 import com.bbangsil.clubsignup.domain.vote.VoteRepository;
 import com.bbangsil.clubsignup.dto.PollResponse;
+import com.bbangsil.clubsignup.dto.UpdatePollRequest;
 import com.bbangsil.clubsignup.dto.VoterSummary;
+import com.bbangsil.clubsignup.exception.InvalidAdminActionException;
 import com.bbangsil.clubsignup.service.PollService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -135,5 +139,29 @@ class PollServiceTest {
         assertThat(voter.memberId()).isEqualTo(someone.getId());
         assertThat(voter.displayName()).isEqualTo(someone.getName());
         assertThat(voter.voteId()).isEqualTo(vote.getId());
+    }
+
+    @Test
+    void updatePoll_cannotCancelWhenVotesExist() {
+        Poll poll = poll(false);
+        PollItem item = item(poll);
+        voteRepository.save(new Vote(item, member("cancel-blocked-1")));
+
+        UpdatePollRequest cancel = new UpdatePollRequest(null, null, null, PollStatus.CANCELLED);
+        assertThatThrownBy(() -> pollService.updatePoll(poll.getId(), cancel))
+                .isInstanceOf(InvalidAdminActionException.class);
+
+        assertThat(pollRepository.findById(poll.getId()).orElseThrow().getStatus()).isEqualTo(PollStatus.ACTIVE);
+    }
+
+    @Test
+    void updatePoll_canCancelWhenNoVotesExist() {
+        Poll poll = poll(false);
+        item(poll);
+
+        UpdatePollRequest cancel = new UpdatePollRequest(null, null, null, PollStatus.CANCELLED);
+        pollService.updatePoll(poll.getId(), cancel);
+
+        assertThat(pollRepository.findById(poll.getId()).orElseThrow().getStatus()).isEqualTo(PollStatus.CANCELLED);
     }
 }

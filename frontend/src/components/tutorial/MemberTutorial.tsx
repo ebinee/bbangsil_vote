@@ -16,9 +16,9 @@ interface Voter {
 }
 
 const ITEMS: { key: ItemKey; label: string; date: string }[] = [
-  { key: "tue", label: "화요일 저녁 모임", date: "12월 2일 (화)" },
-  { key: "wed", label: "수요일 저녁 모임", date: "12월 3일 (수)" },
-  { key: "thu", label: "목요일 저녁 모임", date: "12월 4일 (목)" },
+  { key: "tue", label: "화요일", date: "12월 2일 (화)" },
+  { key: "wed", label: "수요일", date: "12월 3일 (수)" },
+  { key: "thu", label: "목요일", date: "12월 4일 (목)" },
 ];
 
 const INITIAL: Record<ItemKey, Voter[]> = {
@@ -42,36 +42,36 @@ const STEPS: TutorialStep[] = [
   {
     target: "list-item",
     title: "투표 목록",
-    text: "운영진이 연 투표가 이렇게 목록으로 떠요. 연습용이니 마음껏 눌러도 괜찮아요. 투표를 눌러 들어가 보세요.",
+    text: "투표를 눌러 들어가 보세요.",
     waitFor: "open-poll",
   },
   {
     target: "vote-wed",
     title: "투표해 보기",
-    text: "수요일 모임에 가고 싶다면? 「투표」를 눌러보세요.",
+    text: "수요일 정기베이킹에 참여하고 싶다면? 「투표」를 눌러보세요.",
     waitFor: "vote-wed",
   },
   {
     target: "voters-wed",
-    title: "몇 번째인지 바로 보여요",
-    text: "8번째로 줄 섰어요! 순서는 버튼을 누른 순간 서버에 도착한 순서예요. 사람이 많으면 여러 줄로 나눠 보여요.",
+    title: "내 순서가 바로 보여요",
+    text: "8번째 순서네요!",
   },
   {
     target: "vote-thu",
-    title: "여러 개 골라도 돼요",
+    title: "여러 개 투표가 가능해요",
     text: "「복수선택」 투표라 목요일도 함께 신청할 수 있어요. 눌러보세요.",
     waitFor: "vote-thu",
   },
   {
     target: "cancel-wed",
     title: "하나만 취소하기",
-    text: "수요일에 일이 생겼어요. 수요일만 「취소」해 보세요.",
+    text: "수요일에 일정이 생겼어요. 수요일만 「취소」해 보세요.",
     waitFor: "cancel-wed",
   },
   {
     target: "voters-thu",
     title: "다른 항목은 그대로!",
-    text: "수요일을 취소해도 목요일 순서는 그대로예요. 카톡 투표처럼 다른 항목 순서가 밀리지 않아요.",
+    text: "수요일을 취소해도 목요일 순서는 그대로예요. 다른 항목 순서가 밀리지 않아요.",
   },
   {
     target: "vote-wed",
@@ -81,8 +81,8 @@ const STEPS: TutorialStep[] = [
   },
   {
     target: "voters-wed",
-    title: "맨 뒤에 서요",
-    text: "취소했다가 다시 투표하면 그 시점 기준으로 맨 뒤에 서요. 신중하게 취소하세요!",
+    title: "순서가 밀려요",
+    text: "취소했다가 다시 투표하면 그 항목은 순서가 밀려요. 신중하게 취소하세요!",
   },
   {
     target: null,
@@ -146,16 +146,16 @@ function PracticePoll({ emit }: { emit: Emit }) {
         >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <p className="font-medium text-ink">12월 첫째 주 정기 모임 신청</p>
+              <p className="font-medium text-ink">🍰10월 1주차 정기 베이킹🍰</p>
               <span className="rounded-full bg-cream px-2 py-0.5 text-[11px] text-ink-soft">복수선택</span>
             </div>
-            <p className="mt-0.5 text-xs text-ink-soft">12. 1. (월) 오후 11:59 마감 · 항목 3개 · 투표 10건</p>
+            <p className="mt-0.5 text-xs text-ink-soft">9. 27. (월) 오후 11:59 마감 · 항목 3개 · 투표 10건</p>
           </div>
           <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-paper">투표하기</span>
         </button>
         <div className="flex items-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 opacity-60">
           <div className="flex-1">
-            <p className="font-medium text-ink">11월 MT 참석 조사</p>
+            <p className="font-medium text-ink">🧁9월 4주차 정기 베이킹🧁</p>
             <p className="mt-0.5 text-xs text-ink-soft">마감됨 · 항목 2개 · 투표 18건</p>
           </div>
         </div>
@@ -166,7 +166,7 @@ function PracticePoll({ emit }: { emit: Emit }) {
   return (
     <section className="rounded-xl border border-line bg-paper p-4 shadow-sm">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="text-xl text-ink">12월 첫째 주 정기 모임 신청</h2>
+        <h2 className="text-xl text-ink">🍰10월 1주차 정기 베이킹🍰</h2>
         <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">복수선택</span>
       </div>
 
@@ -236,7 +236,7 @@ export function MemberTutorial() {
   return (
     <TutorialLauncher
       storageKey={STORAGE_KEY}
-      title="투표 해보기"
+      title="투표 연습"
       steps={STEPS}
       renderSandbox={(emit) => <PracticePoll emit={emit} />}
     />

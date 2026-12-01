@@ -48,7 +48,7 @@ public class AdminBootstrapService {
                 .findByStudentId(studentId)
                 .orElseGet(() -> memberRepository.save(
                         new Member(name, studentId, passwordEncoder.encode(pin), MemberRole.MEMBER, null)));
-        member.applyAdminUpdate(true, currentTerm.orElse(null), MemberRole.ADMIN, true);
+        member.applyAdminUpdate(null, true, currentTerm.orElse(null), MemberRole.ADMIN, true);
         auditLogRepository.save(AuditLog.of(member, "ADMIN_BOOTSTRAP", "member:" + studentId));
 
         if (currentTerm.isPresent()) {

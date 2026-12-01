@@ -80,8 +80,25 @@ function MemberRow({
           />
         </td>
         <td className="whitespace-nowrap px-3 py-2">
+          <span className="mr-1">{member.emoji}</span>
           {member.name}
           {isMe && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px] text-accent">나</span>}
+          <button
+            type="button"
+            disabled={busy}
+            title="이름 변경"
+            aria-label={`${member.name} 이름 변경`}
+            onClick={() => {
+              const next = window.prompt(`${member.name}의 새 이름을 입력하세요`, member.name);
+              if (next === null) return;
+              const trimmed = next.trim();
+              if (!trimmed || trimmed === member.name) return;
+              run(() => patchMember(member.id, { name: trimmed }));
+            }}
+            className="ml-1 text-ink-soft/60 hover:text-accent disabled:opacity-60"
+          >
+            ✎
+          </button>
         </td>
         <td className="px-3 py-2 text-ink-soft">{member.studentId}</td>
         <td className="px-3 py-2">

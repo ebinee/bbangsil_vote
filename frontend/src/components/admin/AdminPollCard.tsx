@@ -1,58 +1,34 @@
-"use client";
-
-import { useState } from "react";
-import { mutate } from "swr";
-import { apiFetch, ApiError } from "@/lib/api";
-import type { PollResponse, UpdatePollRequest } from "@/lib/types";
+import type { PollResponse } from "@/lib/types";
 import { AdminPollItemRow } from "@/components/admin/AdminPollItemRow";
+import { PollCancelButton } from "@/components/PollCancelButton";
+import { formatDeadline } from "@/components/PollListItem";
 
 export function AdminPollCard({ poll }: { poll: PollResponse }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleCancelPoll() {
-    if (!window.confirm(`"${poll.title}" 투표 전체를 취소할까요?`)) return;
-    setPending(true);
-    setError(null);
-    try {
-      const request: UpdatePollRequest = { status: "CANCELLED" };
-      await apiFetch<PollResponse>(`/admin/polls/${poll.id}`, { method: "PATCH", body: JSON.stringify(request) });
-      await mutate("/admin/polls");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "취소에 실패했습니다");
-    } finally {
-      setPending(false);
-    }
-  }
+  const isScheduled = poll.status === "ACTIVE" && new Date(poll.opensAt) > new Date();
 
   return (
     <section className="rounded-xl border border-line bg-paper p-4 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h3 className="text-xl text-ink">{poll.title}</h3>
-        <span
-          className={`rounded-full px-2 py-0.5 text-xs ${
-            poll.status === "ACTIVE" ? "bg-accent/10 text-accent-dark" : "bg-cream text-ink-soft"
-          }`}
-        >
-          {poll.status === "ACTIVE" ? "진행중" : "취소됨"}
-        </span>
-        {poll.anonymous && <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">익명</span>}
-        {poll.multiSelect && (
-          <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">복수선택</span>
-        )}
-        <span className="text-xs text-ink-soft">
-          {poll.opensAt} ~ {poll.closesAt}
-        </span>
-        {poll.status === "ACTIVE" && (
-          <button
-            type="button"
-            onClick={handleCancelPoll}
-            disabled={pending}
-            className="ml-auto rounded-md border border-red-200 px-3 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50"
-          >
-            투표 취소
-          </button>
-        )}
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xl text-ink">{poll.title}</h3>
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs ${
+                poll.status === "ACTIVE" ? "bg-accent/10 text-accent-dark" : "bg-cream text-ink-soft"
+              }`}
+            >
+              {poll.status !== "ACTIVE" ? "취소됨" : isScheduled ? "대기중" : "진행중"}
+            </span>
+            {poll.anonymous && <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">익명</span>}
+            {poll.multiSelect && (
+              <span className="rounded-full bg-cream px-2 py-0.5 text-xs text-ink-soft">복수선택</span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-ink-soft">
+            {formatDeadline(poll.opensAt)} ~ {formatDeadline(poll.closesAt)}
+          </p>
+        </div>
+        {poll.status === "ACTIVE" && <PollCancelButton poll={poll} />}
       </div>
 
       <div className="space-y-2">
@@ -60,7 +36,6 @@ export function AdminPollCard({ poll }: { poll: PollResponse }) {
           <AdminPollItemRow key={item.id} item={item} />
         ))}
       </div>
-      {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
     </section>
   );
 }

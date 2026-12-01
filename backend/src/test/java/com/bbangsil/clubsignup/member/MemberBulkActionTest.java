@@ -95,7 +95,7 @@ class MemberBulkActionTest {
     @Test
     void cannotDemoteOrDeactivateOrDeleteSelf() {
         assertThatThrownBy(() -> memberService.updateMember(
-                        admin.getId(), admin.getId(), new UpdateMemberRequest(null, null, MemberRole.MEMBER, null)))
+                        admin.getId(), admin.getId(), new UpdateMemberRequest(null, null, null, MemberRole.MEMBER, null)))
                 .isInstanceOf(InvalidAdminActionException.class);
         assertThatThrownBy(() -> memberService.bulkUpdate(
                         admin.getId(), new BulkMemberUpdateRequest(List.of(a.getId(), admin.getId()), false, null, null, null)))

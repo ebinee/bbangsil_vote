@@ -1,6 +1,6 @@
 package com.bbangsil.clubsignup.web;
 
-import com.bbangsil.clubsignup.dto.ChangeNameRequest;
+import com.bbangsil.clubsignup.dto.ChangeEmojiRequest;
 import com.bbangsil.clubsignup.dto.ChangePinRequest;
 import com.bbangsil.clubsignup.dto.MeResponse;
 import com.bbangsil.clubsignup.service.AccountService;
@@ -23,11 +23,11 @@ public class AccountController {
 
     private final AccountService accountService;
 
-    @PatchMapping("/name")
-    public MeResponse changeName(
+    @PatchMapping("/emoji")
+    public MeResponse changeEmoji(
             @RequestAttribute(SessionInterceptor.PRINCIPAL_ATTRIBUTE) SessionPrincipal principal,
-            @Valid @RequestBody ChangeNameRequest request) {
-        return accountService.changeName(principal.memberId(), request.name());
+            @Valid @RequestBody ChangeEmojiRequest request) {
+        return accountService.changeEmoji(principal.memberId(), request.emoji());
     }
 
     @PatchMapping("/pin")

@@ -13,6 +13,8 @@ import com.bbangsil.clubsignup.dto.AdminMemberResponse;
 import com.bbangsil.clubsignup.dto.BulkActionResult;
 import com.bbangsil.clubsignup.dto.BulkMemberImportRequest;
 import com.bbangsil.clubsignup.dto.BulkMemberUpdateRequest;
+import com.bbangsil.clubsignup.dto.MemberImportPreviewResult;
+import com.bbangsil.clubsignup.dto.MemberImportPreviewRow;
 import com.bbangsil.clubsignup.dto.MemberImportResult;
 import com.bbangsil.clubsignup.dto.MemberImportRowResult;
 import com.bbangsil.clubsignup.dto.UpdateMemberRequest;
@@ -39,9 +41,47 @@ public class MemberService {
     private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
 
+    /** 커밋 전에 CSV의 학번이 기존 회원과 겹치는지 미리 보여준다(실제 등록/배정은 하지 않음). */
+    @Transactional(readOnly = true)
+    public MemberImportPreviewResult previewImport(String csv, boolean hasHeader) {
+        String[] lines = csv.split("\\r?\\n");
+        int start = hasHeader && lines.length > 0 ? 1 : 0;
+
+        List<MemberImportPreviewRow> rows = new ArrayList<>();
+        int totalRows = 0;
+        for (int i = start; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isBlank()) {
+                continue;
+            }
+            totalRows++;
+            int rowNumber = i + 1;
+            try {
+                ParsedRow row = parseRow(line);
+                Member existing = memberRepository.findByStudentId(row.studentId()).orElse(null);
+                if (existing != null) {
+                    Term existingTerm = existing.getTerm();
+                    rows.add(new MemberImportPreviewRow(
+                            rowNumber,
+                            row.studentId(),
+                            row.name(),
+                            true,
+                            existing.getName(),
+                            existingTerm != null ? existingTerm.getName() : null));
+                } else {
+                    rows.add(new MemberImportPreviewRow(rowNumber, row.studentId(), row.name(), false, null, null));
+                }
+            } catch (IllegalArgumentException ex) {
+                rows.add(new MemberImportPreviewRow(rowNumber, null, null, false, null, null));
+            }
+        }
+        return new MemberImportPreviewResult(totalRows, rows);
+    }
+
     @Transactional
     public MemberImportResult bulkImport(BulkMemberImportRequest request) {
         Term term = termRepository.findById(request.termId()).orElseThrow(() -> new TermNotFoundException(request.termId()));
+        boolean reassignExisting = Boolean.TRUE.equals(request.reassignExisting());
 
         String[] lines = request.csv().split("\\r?\\n");
         int start = request.hasHeader() && lines.length > 0 ? 1 : 0;
@@ -49,6 +89,7 @@ public class MemberService {
         List<MemberImportRowResult> rows = new ArrayList<>();
         int created = 0;
         int skipped = 0;
+        int reassigned = 0;
         int totalRows = 0;
 
         for (int i = start; i < lines.length; i++) {
@@ -61,9 +102,18 @@ public class MemberService {
 
             try {
                 ParsedRow row = parseRow(line);
-                if (memberRepository.findByStudentId(row.studentId()).isPresent()) {
-                    rows.add(new MemberImportRowResult(rowNumber, row.studentId(), false, "이미 등록된 학번입니다 (건너뜀)"));
-                    skipped++;
+                Member existing = memberRepository.findByStudentId(row.studentId()).orElse(null);
+                if (existing != null) {
+                    if (reassignExisting) {
+                        existing.assignTerm(term);
+                        auditLogRepository.save(AuditLog.of(
+                                null, "MEMBER_TERM_REASSIGNED_VIA_IMPORT", "member:" + row.studentId() + " -> term:" + term.getName()));
+                        rows.add(new MemberImportRowResult(rowNumber, row.studentId(), true, "기존 회원 — 학기를 재배정했어요"));
+                        reassigned++;
+                    } else {
+                        rows.add(new MemberImportRowResult(rowNumber, row.studentId(), false, "이미 등록된 학번입니다 (건너뜀)"));
+                        skipped++;
+                    }
                     continue;
                 }
 
@@ -80,7 +130,7 @@ public class MemberService {
             }
         }
 
-        return new MemberImportResult(totalRows, created, skipped, rows);
+        return new MemberImportResult(totalRows, created, skipped, reassigned, rows);
     }
 
     @Transactional(readOnly = true)
@@ -152,8 +202,14 @@ public class MemberService {
                 throw new InvalidAdminActionException("본인 계정은 비활성화할 수 없습니다");
             }
         }
-        member.applyAdminUpdate(request.active(), term, request.role(), Boolean.TRUE.equals(request.unlock()));
-        auditLogRepository.save(AuditLog.of(null, "MEMBER_UPDATED", "member:" + member.getStudentId()));
+        String trimmedName = request.name() != null ? request.name().trim() : null;
+        if (trimmedName != null && trimmedName.isEmpty()) {
+            throw new InvalidAdminActionException("이름은 비어 있을 수 없습니다");
+        }
+        String oldName = member.getName();
+        member.applyAdminUpdate(trimmedName, request.active(), term, request.role(), Boolean.TRUE.equals(request.unlock()));
+        String nameChange = trimmedName != null && !trimmedName.equals(oldName) ? " " + oldName + " -> " + trimmedName : "";
+        auditLogRepository.save(AuditLog.of(null, "MEMBER_UPDATED", "member:" + member.getStudentId() + nameChange));
     }
 
     private void resetPinToDefault(Member member) {
@@ -187,6 +243,7 @@ public class MemberService {
                 member.getId(),
                 member.getName(),
                 member.getStudentId(),
+                member.getDisplayEmoji(),
                 member.getRole(),
                 member.isActive(),
                 member.getFailedPinAttempts(),

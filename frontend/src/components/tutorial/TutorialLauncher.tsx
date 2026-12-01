@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { TutorialOverlay, type TutorialStep } from "@/components/tutorial/TutorialOverlay";
 
 export type Emit = (action: string) => void;
@@ -24,7 +25,8 @@ function markSeen(key: string) {
 /**
  * "사용법" 버튼 + 연습 모드. 연습 모드는 가짜 데이터로 된 화면(sandbox) 위에서
  * 튜토리얼 말풍선이 단계별로 움직이고, 사용자가 직접 눌러야 다음으로 넘어간다.
- * 처음 방문하면 한 번 자동으로 열린다. 실제 서버에는 아무 요청도 보내지 않는다.
+ * 처음 방문하면 바로 연습 모드를 띄우지 않고, 먼저 들을지/건너뛸지 물어본다.
+ * 실제 서버에는 아무 요청도 보내지 않는다.
  */
 export function TutorialLauncher({
   storageKey,
@@ -38,7 +40,8 @@ export function TutorialLauncher({
   renderSandbox: (emit: Emit) => ReactNode;
 }) {
   // 로그인 확인 후 클라이언트에서만 그려지는 화면이라 첫 렌더에서 바로 저장소를 읽어도 된다.
-  const [open, setOpen] = useState(() => typeof window !== "undefined" && !readSeen(storageKey));
+  const [offerOpen, setOfferOpen] = useState(() => typeof window !== "undefined" && !readSeen(storageKey));
+  const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [run, setRun] = useState(0);
   const [lastAction, setLastAction] = useState<{ action: string; seq: number } | null>(null);
@@ -48,10 +51,12 @@ export function TutorialLauncher({
     setLastAction((prev) => ({ action, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
-  // 지금 단계가 기다리던 동작이면, 누른 결과(순서가 바뀌는 모습 등)를 잠깐 보여준 뒤 넘어간다
+  // 지금 단계가 기다리던 동작이면 다음으로 넘어간다. 예전엔 결과를 보여주려고
+  // 0.65초를 일부러 묵혔는데, 그동안 연습 화면은 이미 바뀌어 있어서 포커스만
+  // 뒤늦게 쫓아가는 것처럼 보였다. 지연을 거의 없애서 포커스가 바로 따라가게 한다.
   useEffect(() => {
     if (!lastAction || steps[index]?.waitFor !== lastAction.action) return;
-    const timer = window.setTimeout(() => setIndex(index + 1), 650);
+    const timer = window.setTimeout(() => setIndex(index + 1), 50);
     return () => window.clearTimeout(timer);
   }, [lastAction, index, steps]);
 
@@ -72,6 +77,16 @@ export function TutorialLauncher({
     setOpen(true);
   }
 
+  function acceptOffer() {
+    setOfferOpen(false);
+    start();
+  }
+
+  function declineOffer() {
+    markSeen(storageKey);
+    setOfferOpen(false);
+  }
+
   return (
     <>
       <button
@@ -84,6 +99,17 @@ export function TutorialLauncher({
         </span>
         사용법
       </button>
+
+      <ConfirmDialog
+        open={offerOpen}
+        title="사용법을 먼저 볼까요?"
+        confirmLabel="시작하기"
+        cancelLabel="건너뛰기"
+        onConfirm={acceptOffer}
+        onCancel={declineOffer}
+      >
+        {title}을 해볼 수 있어요. 실제 데이터는 영향이 없어요.
+      </ConfirmDialog>
 
       {open && (
         <div ref={containerRef} className="fixed inset-0 z-50 overflow-y-auto bg-cream">

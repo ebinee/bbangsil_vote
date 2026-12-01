@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { mutate } from "swr";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
-import type { ChangeNameRequest, ChangePinRequest, MeResponse } from "@/lib/types";
+import type { ChangeEmojiRequest, ChangePinRequest, MeResponse } from "@/lib/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 const PIN_PATTERN = /^\d{4}$/;
@@ -18,67 +18,60 @@ function onlyDigits(value: string) {
   return value.replace(/\D/g, "").slice(0, 4);
 }
 
-function NameForm({ currentName }: { currentName: string }) {
-  const [name, setName] = useState(currentName);
+// 이름 변경은 더 이상 본인이 할 수 없다 — 투표 참여자 목록 등에 쓰이는 이름이라
+// 관리자(회원 관리 화면)만 바꿀 수 있게 옮겼다. 대신 본인이 꾸밀 수 있는 건
+// 이름 옆에 붙는 이모지 정도로 좁혔다.
+const EMOJI_CHOICES = [
+  "🍞", "🥐", "🥖", "🥯", "🥨", "🧁", "🍪", "🍩", "🍰", "🫓",
+  "🐻", "🐥", "🦊", "🐱", "🐶", "🐼", "🌟", "⭐", "✨", "🔥",
+];
+
+function EmojiForm({ currentEmoji }: { currentEmoji: string }) {
+  const [emoji, setEmoji] = useState(currentEmoji);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const trimmed = name.trim();
 
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    setMessage(null);
-    if (!trimmed) {
-      setMessage({ ok: false, text: "이름을 입력하세요" });
-      return;
-    }
-    setConfirming(true);
-  }
-
-  async function changeName() {
+  async function choose(next: string) {
+    if (next === emoji || busy) return;
+    const prev = emoji;
+    setEmoji(next);
     setBusy(true);
+    setMessage(null);
     try {
-      const body: ChangeNameRequest = { name: trimmed };
-      const me = await apiFetch<MeResponse>("/account/name", { method: "PATCH", body: JSON.stringify(body) });
+      const body: ChangeEmojiRequest = { emoji: next };
+      const me = await apiFetch<MeResponse>("/account/emoji", { method: "PATCH", body: JSON.stringify(body) });
       await mutate("/auth/me", me, { revalidate: false });
-      setMessage({ ok: true, text: "이름을 바꿨어요" });
+      setMessage({ ok: true, text: "이모지를 바꿨어요" });
     } catch (err) {
+      setEmoji(prev);
       setMessage({ ok: false, text: err instanceof ApiError ? err.message : "변경에 실패했습니다" });
     } finally {
       setBusy(false);
-      setConfirming(false);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-line bg-paper p-5 shadow-sm">
-      <h2 className="text-lg text-ink">이름 변경</h2>
-      <p className="text-xs text-ink-soft">투표 참여자 목록에 이 이름으로 표시돼요.</p>
-      <input
-        type="text"
-        value={name}
-        maxLength={50}
-        onChange={(e) => setName(e.target.value)}
-        className={inputClass}
-        autoComplete="name"
-      />
+    <div className="space-y-3 rounded-xl border border-line bg-paper p-5 shadow-sm">
+      <h2 className="text-lg text-ink">이모지</h2>
+      <p className="text-xs text-ink-soft">투표 참여자 목록에 이름 옆에 이 이모지가 함께 표시돼요.</p>
+      <div className="flex flex-wrap gap-2">
+        {EMOJI_CHOICES.map((candidate) => (
+          <button
+            key={candidate}
+            type="button"
+            disabled={busy}
+            onClick={() => choose(candidate)}
+            aria-pressed={candidate === emoji}
+            className={`flex h-10 w-10 items-center justify-center rounded-lg border text-xl transition-colors disabled:opacity-50 ${
+              candidate === emoji ? "border-accent bg-accent/10" : "border-line hover:bg-cream"
+            }`}
+          >
+            {candidate}
+          </button>
+        ))}
+      </div>
       {message && <p className={`text-sm ${message.ok ? "text-emerald-700" : "text-red-600"}`}>{message.text}</p>}
-      <button type="submit" disabled={busy || trimmed === currentName} className={buttonClass}>
-        이름 변경
-      </button>
-      <ConfirmDialog
-        open={confirming}
-        title="이름을 바꿀까요?"
-        confirmLabel="변경"
-        busy={busy}
-        onConfirm={changeName}
-        onCancel={() => setConfirming(false)}
-      >
-        <span className="text-ink">{currentName}</span> → <strong className="text-accent-dark">{trimmed}</strong>
-        <br />
-        투표 참여자 목록에 이 이름으로 표시돼요.
-      </ConfirmDialog>
-    </form>
+    </div>
   );
 }
 
@@ -89,6 +82,13 @@ function PinForm() {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // 바꾸려다 만 PIN이 화면에 남아 있지 않도록, 취소/변경 성공 시 항상 비운다.
+  function resetFields() {
+    setCurrentPin("");
+    setNewPin("");
+    setConfirmPin("");
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -113,9 +113,7 @@ function PinForm() {
     try {
       const body: ChangePinRequest = { currentPin, newPin };
       await apiFetch<void>("/account/pin", { method: "PATCH", body: JSON.stringify(body) });
-      setCurrentPin("");
-      setNewPin("");
-      setConfirmPin("");
+      resetFields();
       setMessage({ ok: true, text: "PIN을 바꿨어요. 다른 기기에서는 다시 로그인해야 해요" });
     } catch (err) {
       setMessage({ ok: false, text: err instanceof ApiError ? err.message : "변경에 실패했습니다" });
@@ -132,9 +130,9 @@ function PinForm() {
         현재 PIN을 5번 틀리면 10분 동안 잠겨요. PIN을 잊었다면 운영진에게 재설정을 요청하세요.
       </p>
       {[
-        { label: "현재 PIN", value: currentPin, set: setCurrentPin, auto: "current-password" },
-        { label: "새 PIN (4자리 숫자)", value: newPin, set: setNewPin, auto: "new-password" },
-        { label: "새 PIN 확인", value: confirmPin, set: setConfirmPin, auto: "new-password" },
+        { label: "현재 PIN", value: currentPin, set: setCurrentPin },
+        { label: "새 PIN (4자리 숫자)", value: newPin, set: setNewPin },
+        { label: "새 PIN 확인", value: confirmPin, set: setConfirmPin },
       ].map((field) => (
         <label key={field.label} className="block">
           <span className="mb-1 block text-sm font-medium text-ink-soft">{field.label}</span>
@@ -144,7 +142,7 @@ function PinForm() {
             value={field.value}
             onChange={(e) => field.set(onlyDigits(e.target.value))}
             className={`${inputClass} tracking-widest`}
-            autoComplete={field.auto}
+            autoComplete="off"
           />
         </label>
       ))}
@@ -158,7 +156,10 @@ function PinForm() {
         confirmLabel="변경"
         busy={busy}
         onConfirm={changePin}
-        onCancel={() => setConfirming(false)}
+        onCancel={() => {
+          setConfirming(false);
+          resetFields();
+        }}
       >
         다음 로그인부터 새 PIN을 써야 해요.
         <br />
@@ -179,7 +180,7 @@ export default function SettingsPage() {
           학번 {user.studentId} · {user.role === "ADMIN" ? "관리자" : "회원"}
         </p>
       )}
-      {user && <NameForm currentName={user.name} />}
+      {user && <EmojiForm currentEmoji={user.emoji} />}
       <PinForm />
     </div>
   );

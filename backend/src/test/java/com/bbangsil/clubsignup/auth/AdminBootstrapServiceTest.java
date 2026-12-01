@@ -39,7 +39,7 @@ class AdminBootstrapServiceTest {
         // 다른 테스트/로컬 데이터에 ADMIN이 남아 있어도 "관리자 없음" 상태에서 시작한다(트랜잭션 롤백됨).
         memberRepository.findAll().stream()
                 .filter(m -> m.getRole() == MemberRole.ADMIN)
-                .forEach(m -> m.applyAdminUpdate(null, null, MemberRole.MEMBER, false));
+                .forEach(m -> m.applyAdminUpdate(null, null, null, MemberRole.MEMBER, false));
     }
 
     @Test

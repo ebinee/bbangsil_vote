@@ -51,6 +51,6 @@ public class AuthController {
         Member member = memberRepository
                 .findById(principal.memberId())
                 .orElseThrow(() -> new MemberNotFoundException(principal.memberId()));
-        return new MeResponse(member.getId(), member.getName(), member.getStudentId(), member.getRole());
+        return new MeResponse(member.getId(), member.getName(), member.getStudentId(), member.getRole(), member.getDisplayEmoji());
     }
 }

@@ -9,6 +9,7 @@ import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.domain.term.Term;
 import com.bbangsil.clubsignup.domain.term.TermRepository;
 import com.bbangsil.clubsignup.dto.BulkMemberImportRequest;
+import com.bbangsil.clubsignup.dto.MemberImportPreviewResult;
 import com.bbangsil.clubsignup.dto.MemberImportResult;
 import com.bbangsil.clubsignup.exception.TermNotFoundException;
 import com.bbangsil.clubsignup.service.MemberService;
@@ -45,7 +46,7 @@ class MemberServiceTest {
 
     @Test
     void bulkImport_derivesPinFromStudentIdLast4Digits() {
-        BulkMemberImportRequest request = new BulkMemberImportRequest("홍길동,20231234", false, term.getId());
+        BulkMemberImportRequest request = new BulkMemberImportRequest("홍길동,20231234", false, term.getId(), null);
 
         MemberImportResult result = memberService.bulkImport(request);
 
@@ -61,7 +62,7 @@ class MemberServiceTest {
         memberRepository.save(new Member("기존회원", "20230001", "dummy-pin-hash", MemberRole.MEMBER, term));
         String csv = "기존회원,20230001\n신규회원,20230002";
 
-        MemberImportResult result = memberService.bulkImport(new BulkMemberImportRequest(csv, false, term.getId()));
+        MemberImportResult result = memberService.bulkImport(new BulkMemberImportRequest(csv, false, term.getId(), null));
 
         assertThat(result.totalRows()).isEqualTo(2);
         assertThat(result.created()).isEqualTo(1);
@@ -73,7 +74,7 @@ class MemberServiceTest {
     void bulkImport_skipsHeaderRow_whenHasHeaderTrue() {
         String csv = "이름,학번\n신규회원,20230003";
 
-        MemberImportResult result = memberService.bulkImport(new BulkMemberImportRequest(csv, true, term.getId()));
+        MemberImportResult result = memberService.bulkImport(new BulkMemberImportRequest(csv, true, term.getId(), null));
 
         assertThat(result.totalRows()).isEqualTo(1);
         assertThat(result.created()).isEqualTo(1);
@@ -84,7 +85,7 @@ class MemberServiceTest {
     void bulkImport_reportsRowError_forMalformedLine_withoutFailingWholeBatch() {
         String csv = "이름만있음\n정상회원,20230004";
 
-        MemberImportResult result = memberService.bulkImport(new BulkMemberImportRequest(csv, false, term.getId()));
+        MemberImportResult result = memberService.bulkImport(new BulkMemberImportRequest(csv, false, term.getId(), null));
 
         assertThat(result.totalRows()).isEqualTo(2);
         assertThat(result.created()).isEqualTo(1);
@@ -94,8 +95,35 @@ class MemberServiceTest {
 
     @Test
     void bulkImport_rejectsUnknownTerm() {
-        BulkMemberImportRequest request = new BulkMemberImportRequest("홍길동,20231234", false, 999_999L);
+        BulkMemberImportRequest request = new BulkMemberImportRequest("홍길동,20231234", false, 999_999L, null);
 
         assertThatThrownBy(() -> memberService.bulkImport(request)).isInstanceOf(TermNotFoundException.class);
+    }
+
+    @Test
+    void bulkImport_reassignsExistingMemberTerm_whenReassignExistingTrue() {
+        Term oldTerm = termRepository.save(new Term("2026-1", LocalDate.now().minusMonths(2), LocalDate.now().minusDays(2)));
+        memberRepository.save(new Member("기존회원", "20230010", "dummy-pin-hash", MemberRole.MEMBER, oldTerm));
+        String csv = "기존회원,20230010";
+
+        MemberImportResult result =
+                memberService.bulkImport(new BulkMemberImportRequest(csv, false, term.getId(), true));
+
+        assertThat(result.reassigned()).isEqualTo(1);
+        assertThat(result.created()).isZero();
+        assertThat(memberRepository.findByStudentId("20230010").orElseThrow().getTerm().getId()).isEqualTo(term.getId());
+    }
+
+    @Test
+    void previewImport_flagsExistingStudentIds() {
+        memberRepository.save(new Member("기존회원", "20230020", "dummy-pin-hash", MemberRole.MEMBER, term));
+        String csv = "기존회원,20230020\n신규회원,20230021";
+
+        MemberImportPreviewResult preview = memberService.previewImport(csv, false);
+
+        assertThat(preview.totalRows()).isEqualTo(2);
+        assertThat(preview.rows().get(0).existing()).isTrue();
+        assertThat(preview.rows().get(0).existingName()).isEqualTo("기존회원");
+        assertThat(preview.rows().get(1).existing()).isFalse();
     }
 }

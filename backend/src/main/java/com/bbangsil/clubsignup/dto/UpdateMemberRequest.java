@@ -1,6 +1,12 @@
 package com.bbangsil.clubsignup.dto;
 
 import com.bbangsil.clubsignup.domain.member.MemberRole;
+import jakarta.validation.constraints.Size;
 
-public record UpdateMemberRequest(Boolean active, Long termId, MemberRole role, Boolean unlock) {
+public record UpdateMemberRequest(
+        @Size(max = 50, message = "이름은 50자 이하여야 합니다") String name,
+        Boolean active,
+        Long termId,
+        MemberRole role,
+        Boolean unlock) {
 }

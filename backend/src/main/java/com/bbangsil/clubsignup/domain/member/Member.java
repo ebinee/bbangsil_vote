@@ -24,6 +24,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Member {
 
+    public static final String DEFAULT_EMOJI = "🍞";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -43,6 +45,9 @@ public class Member {
 
     @Column(name = "is_active", nullable = false)
     private boolean active;
+
+    @Column(length = 16)
+    private String emoji;
 
     @Column(name = "failed_pin_attempts", nullable = false)
     private int failedPinAttempts;
@@ -92,7 +97,14 @@ public class Member {
         this.lockedUntil = null;
     }
 
-    public void applyAdminUpdate(Boolean active, Term term, MemberRole role, boolean unlock) {
+    public String getDisplayEmoji() {
+        return emoji != null ? emoji : DEFAULT_EMOJI;
+    }
+
+    public void applyAdminUpdate(String name, Boolean active, Term term, MemberRole role, boolean unlock) {
+        if (name != null) {
+            changeName(name);
+        }
         if (active != null) {
             this.active = active;
         }
@@ -109,6 +121,10 @@ public class Member {
 
     public void changeName(String name) {
         this.name = name;
+    }
+
+    public void changeEmoji(String emoji) {
+        this.emoji = emoji;
     }
 
     public void resetPin(String newPinHash) {

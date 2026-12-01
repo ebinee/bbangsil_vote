@@ -52,6 +52,17 @@ export default function LoginPage() {
     }
   }, [isLoading, isLoggedIn, router]);
 
+  // 로그인 여부를 확인하는 동안 폼을 보여줬다가 자동 로그인으로 화면이
+  // 갑자기 전환되면 입력 중이던 학번이 날아간 것처럼 느껴진다. 확인이
+  // 끝나고 로그인 상태가 아님이 확실해진 뒤에만 폼을 그린다.
+  if (isLoading || isLoggedIn) {
+    return (
+      <main className="flex flex-1 items-center justify-center px-4 py-12 text-sm text-ink-soft">
+        불러오는 중...
+      </main>
+    );
+  }
+
   return (
     <main className="flex flex-1 items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm">
