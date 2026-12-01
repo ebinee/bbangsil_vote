@@ -2,6 +2,7 @@ package com.bbangsil.clubsignup.auth;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bbangsil.clubsignup.config.SessionProperties;
@@ -90,6 +91,19 @@ class SessionInterceptorTest {
                         .header("Origin", "http://localhost:3000")
                         .header("Access-Control-Request-Method", "GET"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void crossOriginPost_withValidCookie_isRejectedByCors() throws Exception {
+        // 세션 쿠키가 SameSite=None이라 다른 사이트의 폼 POST에도 쿠키가 실린다. 본문 없는
+        // POST(투표, PIN 초기화)는 프리플라이트 없이 바로 오므로, 허용되지 않은 Origin을 CORS가
+        // 실제 요청 단계에서 403으로 막아주는 것이 이 앱의 CSRF 방어다. CORS 설정을 바꿀 때 깨지지 않게 고정.
+        String token = loginAndGetRawToken("itc-1004", "1234", MemberRole.ADMIN);
+
+        mockMvc.perform(post("/admin/members/1/reset-pin")
+                        .header("Origin", "https://evil.example")
+                        .cookie(new Cookie(sessionProperties.getCookieName(), token)))
+                .andExpect(status().isForbidden());
     }
 
     @Test

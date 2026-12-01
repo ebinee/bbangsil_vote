@@ -4,6 +4,7 @@ import com.bbangsil.clubsignup.config.SessionProperties;
 import com.bbangsil.clubsignup.domain.member.MemberRole;
 import com.bbangsil.clubsignup.exception.AccountNotEligibleException;
 import com.bbangsil.clubsignup.exception.ForbiddenException;
+import com.bbangsil.clubsignup.exception.PinChangeRequiredException;
 import com.bbangsil.clubsignup.exception.UnauthenticatedException;
 import com.bbangsil.clubsignup.service.SessionCookieFactory;
 import com.bbangsil.clubsignup.service.SessionService;
@@ -49,6 +50,10 @@ public class SessionInterceptor implements HandlerInterceptor {
             throw new AccountNotEligibleException();
         }
 
+        if (resolution.principal().mustChangePin() && !isAllowedBeforePinChange(request)) {
+            throw new PinChangeRequiredException();
+        }
+
         if (request.getRequestURI().startsWith(ADMIN_PATH_PREFIX) && resolution.principal().role() != MemberRole.ADMIN) {
             throw new ForbiddenException();
         }
@@ -60,6 +65,15 @@ public class SessionInterceptor implements HandlerInterceptor {
 
         request.setAttribute(PRINCIPAL_ATTRIBUTE, resolution.principal());
         return true;
+    }
+
+    // 초기 PIN 상태에서 허용하는 것: 내 정보 조회(프론트가 변경 화면으로 보낼지 판단)와 PIN 변경뿐.
+    // 로그아웃은 인터셉터 대상에서 이미 빠져 있다. UI만 막으면 쿠키로 API를 직접 부를 수 있어서 서버에서 막는다.
+    private boolean isAllowedBeforePinChange(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String method = request.getMethod();
+        return (HttpMethod.GET.matches(method) && uri.equals("/auth/me"))
+                || (HttpMethod.PATCH.matches(method) && uri.equals("/account/pin"));
     }
 
     private Optional<String> readCookie(HttpServletRequest request) {

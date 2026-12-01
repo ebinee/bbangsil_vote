@@ -9,6 +9,7 @@ import com.bbangsil.clubsignup.dto.MeResponse;
 import com.bbangsil.clubsignup.exception.AccountLockedException;
 import com.bbangsil.clubsignup.exception.IncorrectPinException;
 import com.bbangsil.clubsignup.exception.MemberNotFoundException;
+import com.bbangsil.clubsignup.exception.WeakPinException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -30,6 +31,7 @@ public class AccountService {
     private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
     private final SessionTokenHasher tokenHasher;
+    private final DefaultPinPolicy defaultPinPolicy;
     private final Clock clock;
 
     @Transactional
@@ -41,11 +43,7 @@ public class AccountService {
                 member,
                 "EMOJI_CHANGED",
                 "member:" + member.getStudentId() + " " + oldEmoji + " -> " + member.getDisplayEmoji()));
-        return toMeResponse(member);
-    }
-
-    private MeResponse toMeResponse(Member member) {
-        return new MeResponse(member.getId(), member.getName(), member.getStudentId(), member.getRole(), member.getDisplayEmoji());
+        return MeResponse.from(member);
     }
 
     /**
@@ -66,7 +64,12 @@ public class AccountService {
             throw new IncorrectPinException();
         }
 
-        member.resetPin(passwordEncoder.encode(newPin));
+        // 현재 PIN 확인이 끝난 뒤에 검사한다 — 먼저 하면 PIN을 모르는 사람도 학번 뒷자리 여부를 떠볼 수 있다.
+        if (defaultPinPolicy.isDefaultPin(member.getStudentId(), newPin)) {
+            throw new WeakPinException();
+        }
+
+        member.changePin(passwordEncoder.encode(newPin));
         authSessionRepository.deleteByMember_IdAndTokenHashNot(member.getId(), tokenHasher.hash(currentRawToken));
         auditLogRepository.save(AuditLog.of(member, "PIN_CHANGED", "member:" + member.getStudentId()));
     }

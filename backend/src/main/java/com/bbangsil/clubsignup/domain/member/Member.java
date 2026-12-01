@@ -59,6 +59,10 @@ public class Member {
     @JoinColumn(name = "term_id")
     private Term term;
 
+    // 초기 PIN(학번 뒤 4자리) 상태. TRUE면 PIN을 바꾸기 전까지 SessionInterceptor가 다른 API를 막는다.
+    @Column(name = "must_change_pin", nullable = false)
+    private boolean mustChangePin;
+
     @Column(name = "created_at", insertable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -127,8 +131,21 @@ public class Member {
         this.emoji = emoji;
     }
 
+    /** 관리자가 초기 PIN으로 되돌린다. 다음 로그인 후 PIN 변경이 강제된다. */
     public void resetPin(String newPinHash) {
         this.pinHash = newPinHash;
+        this.mustChangePin = true;
         resetFailedAttempts();
+    }
+
+    /** 본인이 새 PIN으로 바꾼다. 강제 변경 상태가 풀린다. */
+    public void changePin(String newPinHash) {
+        this.pinHash = newPinHash;
+        this.mustChangePin = false;
+        resetFailedAttempts();
+    }
+
+    public void requirePinChange() {
+        this.mustChangePin = true;
     }
 }

@@ -34,6 +34,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final SessionTokenHasher tokenHasher;
     private final SessionProperties sessionProperties;
+    private final DefaultPinPolicy defaultPinPolicy;
     private final Clock clock;
 
     public record LoginResult(String rawToken, Duration ttl, LoginResponse response) {
@@ -68,6 +69,11 @@ public class AuthService {
         }
 
         member.resetFailedAttempts();
+        // 학번 뒤 4자리(초기 PIN)로 들어왔으면 학번만 아는 누구나 들어올 수 있는 상태다 — PIN 변경 전까지
+        // 다른 API를 막는다. 플래그 없이 시작한 기존 회원도 여기서 걸러진다.
+        if (defaultPinPolicy.isDefaultPin(member.getStudentId(), request.pin())) {
+            member.requirePinChange();
+        }
 
         String rawToken = tokenHasher.generateRawToken();
         String tokenHash = tokenHasher.hash(rawToken);
@@ -75,7 +81,8 @@ public class AuthService {
         authSessionRepository.save(new AuthSession(member, tokenHash, now, ttl));
         auditLogRepository.save(AuditLog.of(member, "LOGIN_SUCCESS", "member:" + member.getStudentId()));
 
-        return new LoginResult(rawToken, ttl, new LoginResponse(member.getId(), member.getName(), member.getRole()));
+        return new LoginResult(rawToken, ttl, new LoginResponse(
+                member.getId(), member.getName(), member.getRole(), member.isMustChangePin()));
     }
 
     @Transactional
@@ -84,7 +91,7 @@ public class AuthService {
             return;
         }
         String tokenHash = tokenHasher.hash(rawToken);
-        authSessionRepository.findByTokenHash(tokenHash).ifPresent(session -> {
+        authSessionRepository.findWithMemberByTokenHash(tokenHash).ifPresent(session -> {
             auditLogRepository.save(
                     AuditLog.of(session.getMember(), "LOGOUT", "member:" + session.getMember().getStudentId()));
             authSessionRepository.delete(session);

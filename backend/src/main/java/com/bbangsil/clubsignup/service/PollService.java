@@ -18,7 +18,9 @@ import com.bbangsil.clubsignup.exception.PollNotFoundException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -44,7 +46,7 @@ public class PollService {
             pollItemRepository.save(new PollItem(poll, itemRequest.label(), itemRequest.itemDate(), order++));
         }
 
-        return toResponse(poll, true, null);
+        return toResponses(List.of(poll), true, null).get(0);
     }
 
     @Transactional
@@ -57,50 +59,77 @@ public class PollService {
             throw new InvalidAdminActionException("이미 투표한 사람이 있는 투표는 취소할 수 없습니다");
         }
         poll.update(request.title(), request.opensAt(), request.closesAt(), request.status());
-        return toResponse(poll, true, null);
+        return toResponses(List.of(poll), true, null).get(0);
     }
 
     @Transactional(readOnly = true)
     public List<PollResponse> listPublicPolls(Long requesterId) {
         LocalDateTime now = LocalDateTime.now(clock);
-        return pollRepository.findAllByOrderByOpensAtDesc().stream()
+        List<Poll> polls = pollRepository.findAllByOrderByOpensAtDesc().stream()
                 .filter(poll -> poll.isPublishedAt(now))
-                .map(poll -> toResponse(poll, false, requesterId))
                 .toList();
+        return toResponses(polls, false, requesterId);
     }
 
     @Transactional(readOnly = true)
     public List<PollResponse> listAllPollsForAdmin() {
-        return pollRepository.findAllByOrderByOpensAtDesc().stream()
-                .map(poll -> toResponse(poll, true, null))
-                .toList();
+        return toResponses(pollRepository.findAllByOrderByOpensAtDesc(), true, null);
     }
 
-    private PollResponse toResponse(Poll poll, boolean exposeIdentity, Long requesterId) {
-        List<PollItemResponse> itemResponses = new ArrayList<>();
-        for (PollItem item : pollItemRepository.findByPoll_IdOrderByDisplayOrderAsc(poll.getId())) {
-            itemResponses.add(new PollItemResponse(
-                    item.getId(),
-                    item.getLabel(),
-                    item.getItemDate(),
-                    toVoterSummaries(item, poll.isAnonymous(), exposeIdentity, requesterId)));
+    // 투표 수와 항목 수에 상관없이 쿼리 2번(항목 전체, 투표+투표자 전체)으로 응답을 조립한다.
+    // 예전에는 투표마다 항목을, 항목마다 투표를 따로 조회해서 목록 한 번에 수십 개의 쿼리가 나갔다.
+    private List<PollResponse> toResponses(List<Poll> polls, boolean exposeIdentity, Long requesterId) {
+        if (polls.isEmpty()) {
+            return List.of();
         }
 
-        return new PollResponse(
-                poll.getId(),
-                poll.getTitle(),
-                poll.isAnonymous(),
-                poll.isMultiSelect(),
-                poll.getOpensAt(),
-                poll.getClosesAt(),
-                poll.getStatus(),
-                itemResponses);
+        List<Long> pollIds = polls.stream().map(Poll::getId).toList();
+        Map<Long, List<PollItem>> itemsByPollId = new HashMap<>();
+        for (PollItem item : pollItemRepository.findByPoll_IdInOrderByDisplayOrderAsc(pollIds)) {
+            itemsByPollId.computeIfAbsent(item.getPoll().getId(), id -> new ArrayList<>()).add(item);
+        }
+
+        List<Long> itemIds = itemsByPollId.values().stream()
+                .flatMap(List::stream)
+                .map(PollItem::getId)
+                .toList();
+        Map<Long, List<Vote>> votesByItemId = new HashMap<>();
+        if (!itemIds.isEmpty()) {
+            for (Vote vote : voteRepository.findWithMemberByPollItemIdIn(itemIds)) {
+                votesByItemId.computeIfAbsent(vote.getPollItem().getId(), id -> new ArrayList<>()).add(vote);
+            }
+        }
+
+        List<PollResponse> responses = new ArrayList<>(polls.size());
+        for (Poll poll : polls) {
+            List<PollItemResponse> itemResponses = new ArrayList<>();
+            for (PollItem item : itemsByPollId.getOrDefault(poll.getId(), List.of())) {
+                itemResponses.add(new PollItemResponse(
+                        item.getId(),
+                        item.getLabel(),
+                        item.getItemDate(),
+                        toVoterSummaries(
+                                votesByItemId.getOrDefault(item.getId(), List.of()),
+                                poll.isAnonymous(),
+                                exposeIdentity,
+                                requesterId)));
+            }
+            responses.add(new PollResponse(
+                    poll.getId(),
+                    poll.getTitle(),
+                    poll.isAnonymous(),
+                    poll.isMultiSelect(),
+                    poll.getOpensAt(),
+                    poll.getClosesAt(),
+                    poll.getStatus(),
+                    itemResponses));
+        }
+        return responses;
     }
 
     private List<VoterSummary> toVoterSummaries(
-            PollItem item, boolean anonymous, boolean exposeIdentity, Long requesterId) {
+            List<Vote> votes, boolean anonymous, boolean exposeIdentity, Long requesterId) {
         boolean maskNames = anonymous && !exposeIdentity;
-        List<Vote> votes = voteRepository.findWithMemberByPollItemIdOrderByIdAsc(item.getId());
         List<VoterSummary> summaries = new ArrayList<>();
         int position = 1;
         for (Vote vote : votes) {

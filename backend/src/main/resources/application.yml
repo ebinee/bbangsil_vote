@@ -8,10 +8,27 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:3306/club_signup?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul}
     username: ${DB_USERNAME:club_signup_app}
     password: ${DB_PASSWORD:}
+    hikari:
+      # 드라이버가 세션 상태(autocommit/격리수준/읽기전용)를 로컬에서 추적해, 값이 그대로면
+      # SET/SELECT @@ 문을 DB로 보내지 않는다. 트랜잭션마다 생기던 불필요한 왕복을 없앤다.
+      # 세션 상태는 반드시 JDBC API로만 바꿔야 한다(raw SQL로 SET하면 추적이 어긋남).
+      # src/test/resources/application.yml에도 같은 값을 둬서 동시 투표 테스트가 이 설정으로 돈다.
+      data-source-properties:
+        useLocalSessionState: true
+        cachePrepStmts: true
+        prepStmtCacheSize: 250
+        prepStmtCacheSqlLimit: 2048
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate:
+        # 지연 로딩이 반복될 때 IN 절로 묶어서 가져오는 안전망(N+1 완화).
+        default_batch_fetch_size: 100
+        # IN 절 파라미터 수를 2의 거듭제곱으로 맞춰, 목록 크기가 바뀔 때마다 쿼리 플랜 캐시가 쌓이지 않게 한다.
+        query:
+          in_clause_parameter_padding: true
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -28,6 +45,12 @@ app:
     ttl-days: 90
     slide-threshold-hours: 24
     secure-cookie: ${SESSION_SECURE_COOKIE:false}
+  # IP별 로그인 실패 제한(LoginThrottleService). window 안에 max-failures번 틀리면 block 동안 그 IP 로그인 차단.
+  # 관리자 화면(로그인 차단 탭)에서 바로 풀 수 있다.
+  login-throttle:
+    max-failures: ${LOGIN_THROTTLE_MAX_FAILURES:20}
+    window-minutes: ${LOGIN_THROTTLE_WINDOW_MINUTES:15}
+    block-minutes: ${LOGIN_THROTTLE_BLOCK_MINUTES:60}
   # 최초 관리자 생성(회원가입 API 없음). BOOTSTRAP_ADMIN_STUDENT_ID가 있을 때만 동작하고,
   # DB에 ADMIN이 이미 있으면 아무것도 하지 않는다. 생성 후에는 환경변수를 지워도 된다.
   bootstrap-admin:

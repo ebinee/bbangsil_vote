@@ -5,10 +5,13 @@ import com.bbangsil.clubsignup.domain.member.MemberRepository;
 import com.bbangsil.clubsignup.dto.LoginRequest;
 import com.bbangsil.clubsignup.dto.LoginResponse;
 import com.bbangsil.clubsignup.dto.MeResponse;
+import com.bbangsil.clubsignup.exception.InvalidCredentialsException;
 import com.bbangsil.clubsignup.exception.MemberNotFoundException;
 import com.bbangsil.clubsignup.service.AuthService;
+import com.bbangsil.clubsignup.service.LoginThrottleService;
 import com.bbangsil.clubsignup.service.SessionCookieFactory;
 import com.bbangsil.clubsignup.service.SessionService.SessionPrincipal;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -30,10 +33,22 @@ public class AuthController {
     private final AuthService authService;
     private final MemberRepository memberRepository;
     private final SessionCookieFactory cookieFactory;
+    private final LoginThrottleService loginThrottleService;
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        AuthService.LoginResult result = authService.login(request);
+    public ResponseEntity<LoginResponse> login(
+            @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        String clientIp = ClientIpResolver.resolve(httpRequest);
+        loginThrottleService.checkAllowed(clientIp);
+
+        AuthService.LoginResult result;
+        try {
+            result = authService.login(request);
+        } catch (InvalidCredentialsException ex) {
+            // 학번/PIN 틀림만 센다. 잠긴 계정·학기 미배정 같은 실패는 추측 공격의 신호가 아니다.
+            loginThrottleService.recordFailure(clientIp);
+            throw ex;
+        }
         ResponseCookie cookie = cookieFactory.build(result.rawToken(), result.ttl());
         return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, cookie.toString()).body(result.response());
     }
@@ -51,6 +66,6 @@ public class AuthController {
         Member member = memberRepository
                 .findById(principal.memberId())
                 .orElseThrow(() -> new MemberNotFoundException(principal.memberId()));
-        return new MeResponse(member.getId(), member.getName(), member.getStudentId(), member.getRole(), member.getDisplayEmoji());
+        return MeResponse.from(member);
     }
 }

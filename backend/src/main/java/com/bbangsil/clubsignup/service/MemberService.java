@@ -32,14 +32,13 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class MemberService {
 
-    private static final int PIN_LENGTH = 4;
-
     private final MemberRepository memberRepository;
     private final TermRepository termRepository;
     private final VoteRepository voteRepository;
     private final AuthSessionRepository authSessionRepository;
     private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
+    private final DefaultPinPolicy defaultPinPolicy;
 
     /** 커밋 전에 CSV의 학번이 기존 회원과 겹치는지 미리 보여준다(실제 등록/배정은 하지 않음). */
     @Transactional(readOnly = true)
@@ -117,7 +116,7 @@ public class MemberService {
                     continue;
                 }
 
-                String pin = derivePin(row.studentId());
+                String pin = defaultPinPolicy.defaultPinFor(row.studentId());
                 Member member = new Member(row.name(), row.studentId(), passwordEncoder.encode(pin), MemberRole.MEMBER, term);
                 memberRepository.save(member);
                 auditLogRepository.save(AuditLog.of(null, "MEMBER_BULK_IMPORTED", "member:" + row.studentId()));
@@ -213,7 +212,7 @@ public class MemberService {
     }
 
     private void resetPinToDefault(Member member) {
-        String pin = derivePin(member.getStudentId());
+        String pin = defaultPinPolicy.defaultPinFor(member.getStudentId());
         member.resetPin(passwordEncoder.encode(pin));
         auditLogRepository.save(AuditLog.of(null, "MEMBER_PIN_RESET", "member:" + member.getStudentId()));
     }
@@ -288,14 +287,6 @@ public class MemberService {
 
     private boolean isDigitsOnly(String value) {
         return !value.isEmpty() && digitsOnly(value).equals(value);
-    }
-
-    private String derivePin(String studentId) {
-        String digits = digitsOnly(studentId);
-        if (digits.length() < PIN_LENGTH) {
-            throw new IllegalArgumentException("PIN을 만들 숫자(학번)가 부족합니다: " + studentId);
-        }
-        return digits.substring(digits.length() - PIN_LENGTH);
     }
 
     private String digitsOnly(String value) {

@@ -20,7 +20,7 @@ public class SessionService {
     private final SessionTokenHasher tokenHasher;
     private final SessionProperties sessionProperties;
 
-    public record SessionPrincipal(Long memberId, MemberRole role) {
+    public record SessionPrincipal(Long memberId, MemberRole role, boolean mustChangePin) {
     }
 
     public record SessionResolution(
@@ -30,7 +30,7 @@ public class SessionService {
     @Transactional
     public Optional<SessionResolution> resolve(String rawToken, LocalDateTime now) {
         String tokenHash = tokenHasher.hash(rawToken);
-        Optional<AuthSession> sessionOpt = authSessionRepository.findByTokenHash(tokenHash);
+        Optional<AuthSession> sessionOpt = authSessionRepository.findWithMemberByTokenHash(tokenHash);
         if (sessionOpt.isEmpty()) {
             return Optional.empty();
         }
@@ -50,7 +50,7 @@ public class SessionService {
             session.slide(now, ttl);
         }
 
-        SessionPrincipal principal = new SessionPrincipal(member.getId(), member.getRole());
+        SessionPrincipal principal = new SessionPrincipal(member.getId(), member.getRole(), member.isMustChangePin());
         return Optional.of(new SessionResolution(principal, eligible, cookieRefreshNeeded, session.getExpiresAt()));
     }
 }
