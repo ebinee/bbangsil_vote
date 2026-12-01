@@ -47,6 +47,10 @@ app:
     secure-cookie: ${SESSION_SECURE_COOKIE:false}
   # IP별 로그인 실패 제한(LoginThrottleService). window 안에 max-failures번 틀리면 block 동안 그 IP 로그인 차단.
   # 관리자 화면(로그인 차단 탭)에서 바로 풀 수 있다.
+  # Vercel /api 프록시가 실제 사용자 IP(X-Client-IP)를 넘길 때 함께 보내는 비밀값. Vercel과 같은 값을 넣는다.
+  # 비워두면 X-Client-IP를 믿지 않고 X-Forwarded-For 마지막 값을 쓴다(ClientIpResolver).
+  proxy:
+    shared-secret: ${PROXY_SHARED_SECRET:}
   login-throttle:
     max-failures: ${LOGIN_THROTTLE_MAX_FAILURES:20}
     window-minutes: ${LOGIN_THROTTLE_WINDOW_MINUTES:15}

@@ -34,11 +34,12 @@ public class AuthController {
     private final MemberRepository memberRepository;
     private final SessionCookieFactory cookieFactory;
     private final LoginThrottleService loginThrottleService;
+    private final ClientIpResolver clientIpResolver;
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
-        String clientIp = ClientIpResolver.resolve(httpRequest);
+        String clientIp = clientIpResolver.resolve(httpRequest);
         loginThrottleService.checkAllowed(clientIp);
 
         AuthService.LoginResult result;

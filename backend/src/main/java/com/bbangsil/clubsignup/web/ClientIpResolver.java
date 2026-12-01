@@ -1,20 +1,40 @@
 package com.bbangsil.clubsignup.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 /**
- * 프록시(Railway 엣지) 뒤에서 실제 클라이언트 IP를 구한다.
+ * 실제 클라이언트 IP를 구한다(IP별 로그인 실패 제한에 쓴다).
  *
- * <p>X-Forwarded-For의 <b>마지막</b> 값을 쓴다. 앞쪽 값은 클라이언트가 헤더를 직접 넣어 위조할 수
- * 있지만, 마지막 값은 우리 앞단 프록시가 자기가 본 접속 IP로 붙인 것이라 위조할 수 없다.
- * 앞단 프록시가 하나 더 늘어나면(예: Vercel rewrites로 중계) 이 규칙도 같이 바꿔야 한다.
+ * <p>요청 경로: 브라우저 → Vercel(Next.js /api 프록시, Route Handler) → Railway 엣지 → 이 서버.
+ * 이대로면 X-Forwarded-For의 마지막 값은 Vercel 서버 IP라 모든 회원이 같은 IP로 보이고,
+ * 누군가 PIN을 많이 틀리면 전원이 함께 막힌다.
+ *
+ * <p>그래서 프록시가 공유 비밀값({@code X-Proxy-Secret})과 함께 보낸 {@code X-Client-IP}만 믿는다.
+ * 비밀값은 Vercel과 Railway 환경변수(PROXY_SHARED_SECRET)에만 있어서, 백엔드를 직접 호출하는
+ * 사람은 이 헤더를 위조할 수 없다. 비밀값이 없거나 틀리면 예전 규칙(X-Forwarded-For의 <b>마지막</b> 값:
+ * 바로 앞 프록시가 자기가 본 접속 IP로 붙인 것이라 위조 불가)을 쓴다.
  */
-public final class ClientIpResolver {
+@Component
+public class ClientIpResolver {
 
-    private ClientIpResolver() {
+    static final String SECRET_HEADER = "X-Proxy-Secret";
+    static final String CLIENT_IP_HEADER = "X-Client-IP";
+
+    private final byte[] sharedSecret;
+
+    public ClientIpResolver(@Value("${app.proxy.shared-secret:}") String sharedSecret) {
+        this.sharedSecret = sharedSecret == null ? new byte[0] : sharedSecret.getBytes(StandardCharsets.UTF_8);
     }
 
-    public static String resolve(HttpServletRequest request) {
+    public String resolve(HttpServletRequest request) {
+        String trusted = fromTrustedProxy(request);
+        if (trusted != null) {
+            return trusted;
+        }
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
             String[] parts = forwarded.split(",");
@@ -24,5 +44,22 @@ public final class ClientIpResolver {
             }
         }
         return request.getRemoteAddr();
+    }
+
+    private String fromTrustedProxy(HttpServletRequest request) {
+        if (sharedSecret.length == 0) {
+            return null;
+        }
+        String given = request.getHeader(SECRET_HEADER);
+        if (given == null || !MessageDigest.isEqual(sharedSecret, given.getBytes(StandardCharsets.UTF_8))) {
+            return null;
+        }
+        String ip = request.getHeader(CLIENT_IP_HEADER);
+        if (ip == null) {
+            return null;
+        }
+        ip = ip.trim();
+        // IPv4/IPv6 문자만 허용(로그·저장소 키 오염 방지)
+        return !ip.isEmpty() && ip.length() <= 45 && ip.matches("[0-9a-fA-F:.]+") ? ip : null;
     }
 }

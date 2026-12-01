@@ -33,15 +33,9 @@ const nextConfig: NextConfig = {
   // 서로 다른 도메인이면 SameSite=None 세션 쿠키가 모바일에서 저장되지 않아
   // 로그인이 계속 풀리는 문제가 있었다(서버 사이드 프록시라 브라우저 입장에선
   // 쿠키가 1st-party가 된다 — README 쿠키 섹션 참고).
-  async rewrites() {
-    const backendOrigin = process.env.BACKEND_ORIGIN ?? "http://localhost:8080";
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${backendOrigin}/:path*`,
-      },
-    ];
-  },
+  // 중계는 rewrites가 아니라 src/app/api/[...path]/route.ts(Route Handler)가 한다.
+  // Vercel의 외부 rewrite는 함수 지역과 상관없이 먼 곳(파리)을 거쳐 나가서 요청마다
+  // 0.5초가 더 걸렸다. Route Handler는 함수 지역(sin1)에서 실행돼 Railway와 가깝다.
 };
 
 export default nextConfig;
