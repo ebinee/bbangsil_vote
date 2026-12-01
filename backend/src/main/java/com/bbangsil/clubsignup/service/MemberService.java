@@ -254,19 +254,40 @@ public class MemberService {
     }
 
     private ParsedRow parseRow(String line) {
-        String[] cols = line.split(",", -1);
+        String[] cols = splitColumns(line);
         if (cols.length < 2) {
             throw new IllegalArgumentException("이름, 학번 두 열이 필요합니다: " + line);
         }
 
-        String name = stripQuotes(cols[0]);
-        String studentId = stripQuotes(cols[1]);
+        String first = stripQuotes(cols[0]);
+        String second = stripQuotes(cols[1]);
 
-        if (name.isEmpty() || studentId.isEmpty()) {
+        if (first.isEmpty() || second.isEmpty()) {
             throw new IllegalArgumentException("이름 또는 학번이 비어 있습니다: " + line);
         }
 
+        // 엑셀/시트에서 그대로 붙여넣으면 "학번  이름" 순서인 경우가 많다. 두 열 중
+        // 숫자로만 이뤄진 쪽을 학번으로 보고, 순서(이름,학번 / 학번,이름) 상관없이 받는다.
+        boolean firstIsStudentId = isDigitsOnly(first);
+        String name = firstIsStudentId ? second : first;
+        String studentId = firstIsStudentId ? first : second;
+
         return new ParsedRow(name, studentId);
+    }
+
+    /** 쉼표 CSV, 엑셀 붙여넣기(탭 구분), 공백으로 나눈 텍스트를 모두 받는다. */
+    private String[] splitColumns(String line) {
+        if (line.contains(",")) {
+            return line.split(",", -1);
+        }
+        if (line.contains("\t")) {
+            return line.split("\t", -1);
+        }
+        return line.trim().split("\\s+");
+    }
+
+    private boolean isDigitsOnly(String value) {
+        return !value.isEmpty() && digitsOnly(value).equals(value);
     }
 
     private String derivePin(String studentId) {

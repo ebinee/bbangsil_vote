@@ -94,6 +94,18 @@ class MemberServiceTest {
     }
 
     @Test
+    void bulkImport_acceptsTabSeparated_withStudentIdFirst() {
+        // 엑셀에서 "학번\t이름" 순서로 복사해 붙여넣는 경우 — 쉼표 대신 탭, 순서도 반대.
+        String csv = "20240001\t홍길동";
+
+        MemberImportResult result = memberService.bulkImport(new BulkMemberImportRequest(csv, false, term.getId(), null));
+
+        assertThat(result.created()).isEqualTo(1);
+        Member member = memberRepository.findByStudentId("20240001").orElseThrow();
+        assertThat(member.getName()).isEqualTo("홍길동");
+    }
+
+    @Test
     void bulkImport_rejectsUnknownTerm() {
         BulkMemberImportRequest request = new BulkMemberImportRequest("홍길동,20231234", false, 999_999L, null);
 

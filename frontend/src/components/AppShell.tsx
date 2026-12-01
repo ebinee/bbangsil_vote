@@ -54,9 +54,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               href="/settings"
               title="설정 (이름·PIN 변경)"
               aria-label={`${user.name} 설정`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 leading-none text-ink hover:bg-cream"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-ink hover:bg-cream"
             >
-              <span className="max-w-[6rem] truncate">
+              <span className="max-w-[6rem] truncate leading-normal">
                 {user.emoji} {user.name}
               </span>
               <svg className="shrink-0 text-ink-soft" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

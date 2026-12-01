@@ -55,11 +55,13 @@ export function TutorialOverlay({
   // 경우엔 켜서 이전 위치에서 새 위치로 부드럽게 슬라이드하게 한다.
   const [tracking, setTracking] = useState(false);
 
-  // 단계가 바뀌면 대상 요소를 화면 가운데로 스크롤
+  // 단계가 바뀌면 대상 요소가 보이게 스크롤한다. "center"로 매번 화면 한가운데로
+  // 크게 끌어오면 모바일에서 스크롤 폭이 쓸데없이 커서 더 어색하게 느껴지므로,
+  // 이미 보이면 가만히 두고 안 보일 때만 가장 가까운 쪽으로 살짝 당긴다.
   useLayoutEffect(() => {
     if (!step.target) return;
     const el = containerRef.current?.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [containerRef, step.target]);
 
   // 구멍/말풍선이 스크롤을 따라가도록 위치를 확인한다. 타겟이 이미 화면 안에
@@ -89,14 +91,20 @@ export function TutorialOverlay({
         rectRef.current = next;
         setRect(next);
       }
-      setViewport((v) => (v.w === window.innerWidth && v.h === window.innerHeight ? v : { w: window.innerWidth, h: window.innerHeight }));
+      // 모바일 주소창이 접히고 펴지면서 실제 보이는 영역 크기가 바뀌는 걸 반영하려고
+      // visualViewport가 있으면 그걸 쓴다(layout viewport 기준인 innerWidth/Height는
+      // 주소창이 접혀도 안 바뀌어서 화면과 어긋난다).
+      const vv = window.visualViewport;
+      const w = vv?.width ?? window.innerWidth;
+      const h = vv?.height ?? window.innerHeight;
+      setViewport((v) => (v.w === w && v.h === h ? v : { w, h }));
     }
 
     measure();
 
     let frame = 0;
-    let trackUntil = 0; // 이 시각까지는 스크롤이 "진행 중"이라고 보고 매 프레임 측정한다
-    const SETTLE_MS = 150; // 마지막 스크롤 이벤트 이후 이만큼은 더 따라간다(관성/보정 스크롤 대비)
+    let trackUntil = 0; // 이 시각까지는 스크롤/뷰포트 변화가 "진행 중"이라고 보고 매 프레임 측정한다
+    const SETTLE_MS = 150; // 마지막 이벤트 이후 이만큼은 더 따라간다(관성/보정 스크롤, 주소창 접힘 애니메이션 대비)
 
     function tick(now: number) {
       if (now >= trackUntil) {
@@ -108,18 +116,26 @@ export function TutorialOverlay({
       frame = requestAnimationFrame(tick);
     }
 
-    function onScroll() {
+    // 스크롤뿐 아니라 뷰포트 크기 변화(모바일 주소창 접힘/펴짐)도 같은 방식으로
+    // 추적한다 — 그냥 resize로 한 번 측정만 하면 전환 애니메이션이 걸린 채로
+    // 갑자기 튀어서(포커스가 화면과 어긋나는 것처럼 보임) tracking 모드로 처리한다.
+    function onViewportChange() {
       setTracking(true);
       trackUntil = performance.now() + SETTLE_MS;
       if (!frame) frame = requestAnimationFrame(tick);
     }
 
-    container?.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", measure);
+    const visualViewport = window.visualViewport;
+    container?.addEventListener("scroll", onViewportChange, { passive: true });
+    window.addEventListener("resize", onViewportChange);
+    visualViewport?.addEventListener("resize", onViewportChange);
+    visualViewport?.addEventListener("scroll", onViewportChange);
     return () => {
       cancelAnimationFrame(frame);
-      container?.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", measure);
+      container?.removeEventListener("scroll", onViewportChange);
+      window.removeEventListener("resize", onViewportChange);
+      visualViewport?.removeEventListener("resize", onViewportChange);
+      visualViewport?.removeEventListener("scroll", onViewportChange);
       setTracking(false); // 다음 단계는 항상 "전환 켜짐"으로 시작한다
     };
   }, [containerRef, step.target]);
@@ -143,7 +159,7 @@ export function TutorialOverlay({
   // 보이는 어둠은 구멍 요소 하나에 거대한 box-shadow를 둘러서(spotlight 기법)
   // 이음새 없이 한 번에 그린다.
   const catchClick = "fixed z-[60]";
-  const moveClass = tracking ? "" : "transition-all duration-300 ease-out";
+  const moveClass = tracking ? "" : "transition-all duration-150 ease-out";
   const hole = rect;
 
   const bubbleWidth = Math.min(BUBBLE_WIDTH, viewport.w - 32);

@@ -96,7 +96,7 @@ export function BulkImportForm({ terms }: { terms: TermResponse[] }) {
       <textarea
         value={csv}
         onChange={(e) => setCsv(e.target.value)}
-        placeholder={"이름,학번\n홍길동,20231234"}
+        placeholder={"이름,학번\n홍길동,20231234\n\n(엑셀 범위를 그대로 복사해 붙여넣어도 돼요 — 학번,이름 순서나 탭 구분도 자동 인식)"}
         rows={5}
         className="w-full rounded-md border border-line px-3 py-2 font-mono text-xs focus:border-accent focus:outline-none"
       />
