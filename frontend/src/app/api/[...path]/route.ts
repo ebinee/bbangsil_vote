@@ -46,6 +46,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   let upstream: Response;
+  const fetchStart = Date.now();
   try {
     upstream = await fetch(target, {
       method: request.method,
@@ -55,8 +56,11 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
       cache: "no-store",
     });
   } catch {
+    console.log(`[proxy] ${request.method} ${path.join("/")} -> fetch failed after ${Date.now() - fetchStart}ms`);
     return Response.json({ message: "서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요." }, { status: 502 });
   }
+  // 임시 지연 진단용 로그. 원인 파악되면 지운다.
+  console.log(`[proxy] ${request.method} ${path.join("/")} -> ${upstream.status} in ${Date.now() - fetchStart}ms`);
 
   const responseHeaders = new Headers();
   upstream.headers.forEach((value, name) => {
